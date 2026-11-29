@@ -6,7 +6,12 @@ Until `public/js/config.js` is filled in, the app runs in **demo mode**: everyth
 - Admin: `https://jad-saada.github.io/Crunchi/admin.html` (in demo, any number can log in as admin)
 - Open both in the same browser to watch orders arrive live in the admin panel.
 
-To publish on GitHub Pages: repo **Settings › Pages › Source: GitHub Actions**. The included workflow deploys `public/` on every push to `main`.
+To publish on **Vercel** (recommended): go to vercel.com › Add New › Project › import the `Crunchi` GitHub repo › leave every setting as is › **Deploy**. `vercel.json` tells Vercel to serve the `public/` folder; no build step. Every push to `main` redeploys automatically, and you can add your own domain under Project › Settings › Domains.
+
+If you use Vercel for hosting, you still use Firebase for login, orders and data (steps below). Skip `firebase deploy --only hosting`: run `firebase deploy --only functions,firestore,storage`.
+In Firebase › Authentication › Settings › **Authorized domains**, add your Vercel domain (e.g. `crunchi.vercel.app`).
+
+To publish on GitHub Pages instead: repo **Settings › Pages › Source: GitHub Actions**. The included workflow deploys `public/` on every push to `main`.
 
 ## What's inside
 
