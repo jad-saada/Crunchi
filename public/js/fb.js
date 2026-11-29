@@ -28,6 +28,7 @@ export const STATUS = { new: 'Received', preparing: 'Preparing', ready: 'Ready',
 if (DEMO && !document.getElementById('demoBar')) {
   const d = document.createElement('div'); d.id = 'demoBar';
   d.style.cssText = 'background:#FFE9A8;color:#3A2A00;font:600 13px Inter,sans-serif;text-align:center;padding:6px 12px';
-  d.textContent = 'Demo mode: orders and accounts are saved on this device only. The login code appears on screen instead of WhatsApp.';
+  const onAdmin = location.pathname.endsWith('admin.html');
+  d.innerHTML = 'Demo mode: data stays on this device; the login code shows on screen. ' + (onAdmin ? '<a href="index.html" style="color:#3A2A00">Open the customer app</a>' : '<a href="admin.html" style="color:#3A2A00">Open the admin panel</a>');
   document.body.prepend(d);
 }
