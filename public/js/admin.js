@@ -1,21 +1,22 @@
-import { auth, db, fs, onAuthStateChanged, signOut, $, money, esc, toast, errMsg, sendCode, verifyCode, uploadPhoto, parseLines, toLines, parseSizes, toSizes, parseList, DEFAULT_SITE, DEFAULT_BUILDER, DEFAULT_ITEMS, DEFAULT_OFFERS, applyColors, STATUS, todayMMDD } from './fb.js';
+import { auth, db, fs, onAuthStateChanged, signOut, $, money, esc, toast, errMsg, login, adminSetPassword, isAdmin, shortId, ago, stars, normPhone, uploadPhoto, parseLines, toLines, parseSizes, toSizes, parseList, DEFAULT_SITE, DEFAULT_BUILDER, DEFAULT_ITEMS, DEFAULT_OFFERS, applyColors, STATUS, todayMMDD } from './fb.js';
 const { doc, collection, onSnapshot, query, where, orderBy, limit, getDocs, getDoc, setDoc, addDoc, updateDoc, deleteDoc, runTransaction, increment, serverTimestamp, Timestamp, getCountFromServer, writeBatch } = fs;
+let me = null, posts = [], pendingPosts = [];
 
-const TABS = [['dash', 'Dashboard'], ['orders', 'Orders'], ['menu', 'Menu'], ['offers', 'Offers'], ['customers', 'Customers'], ['settings', 'Settings']];
+const TABS = [['dash', 'Dashboard'], ['orders', 'Orders'], ['menu', 'Menu'], ['offers', 'Offers'], ['community', 'Community'], ['customers', 'Customers'], ['settings', 'Settings']];
 let tab = 'orders', site = {}, builder = {}, items = [], offers = [], live = [], customers = [];
 const subs = [];
 
 /* ---------- login ---------- */
-let loginPhone = '';
-$('#sendBtn').addEventListener('click', async () => { $('#loginErr').textContent = ''; try { loginPhone = await sendCode($('#phone').value); $('#sentTo').textContent = loginPhone; $('#stepPhone').hidden = true; $('#stepCode').hidden = false; $('#code').focus(); } catch (e) { $('#loginErr').textContent = errMsg(e); } });
-$('#verifyBtn').addEventListener('click', async () => { $('#loginErr').textContent = ''; try { const ok = await verifyCode(loginPhone, $('#code').value); if (!ok) { $('#loginErr').textContent = 'This number is not an admin.'; await signOut(auth); } } catch (e) { $('#loginErr').textContent = errMsg(e); } });
+$('#fLogin').addEventListener('submit', async e => { e.preventDefault(); $('#loginErr').textContent = ''; try { await login($('#phone').value, $('#pw').value); $('#pw').value = ''; } catch (err) { $('#loginErr').textContent = errMsg(err); } });
 $('#logout').addEventListener('click', () => signOut(auth));
 
 onAuthStateChanged(auth, async u => {
   subs.splice(0).forEach(f => f());
-  const isAdmin = u ? (await u.getIdTokenResult()).claims.admin === true : false;
-  $('#gate').hidden = isAdmin; $('#view').hidden = !isAdmin; $('#logout').hidden = !u; $('#tabs').innerHTML = '';
-  if (!isAdmin) { $('#stepPhone').hidden = false; $('#stepCode').hidden = true; return; }
+  const ok = u ? await isAdmin(u.uid) : false;
+  $('#gate').hidden = ok; $('#view').hidden = !ok; $('#logout').hidden = !u; $('#tabs').innerHTML = '';
+  $('#loginErr').textContent = u && !ok ? 'This account is not an admin. Ask the owner to add you in Settings › Admins.' : '';
+  if (!ok) return;
+  me = (await getDoc(doc(db, 'customers', u.uid))).data() || { name: 'Crunchi' };
   $('#tabs').innerHTML = TABS.map(([id, l]) => `<button type="button" class="chip" data-tab="${id}" aria-pressed="${tab === id}">${l}</button>`).join('');
   subs.push(onSnapshot(doc(db, 'settings', 'site'), s => { site = s.data() || {}; applyColors(site.colors); rerender(['settings', 'menu', 'customers']); }));
   subs.push(onSnapshot(doc(db, 'settings', 'builder'), s => { builder = s.data() || {}; rerender(['menu']); }));
@@ -29,12 +30,17 @@ onAuthStateChanged(auth, async u => {
     known = ids; const n = live.filter(o => o.status === 'new').length;
     document.title = (n ? `(${n}) ` : '') + 'Crunchi Admin'; rerender(['orders']);
   }));
+  subs.push(onSnapshot(query(collection(db, 'posts'), orderBy('createdAt', 'desc'), limit(100)), s => {
+    posts = s.docs.map(d => ({ id: d.id, ...d.data() })); pendingPosts = posts.filter(p => p.status === 'pending');
+    const t = document.querySelector('[data-tab="community"]'); if (t) t.textContent = 'Community' + (pendingPosts.length ? ` (${pendingPosts.length})` : '');
+    rerender(['community']);
+  }));
   render();
 });
 $('#tabs').addEventListener('click', e => { const t = e.target.closest('[data-tab]'); if (!t) return; tab = t.dataset.tab; document.querySelectorAll('[data-tab]').forEach(x => x.setAttribute('aria-pressed', x === t)); render(); });
 const rerender = tabs => { if (tabs.includes(tab) && !$('#sheet').classList.contains('on')) render(); };
 function beep() { try { const a = new AudioContext(), o = a.createOscillator(); o.frequency.value = 880; o.connect(a.destination); o.start(); o.stop(a.currentTime + 0.25); } catch (e) {} }
-function render() { ({ dash, orders: renderOrders, menu, offers: renderOffers, customers: renderCustomers, settings })[tab](); }
+function render() { ({ dash, orders: renderOrders, menu, offers: renderOffers, community, customers: renderCustomers, settings })[tab](); }
 const V = html => { $('#view').innerHTML = html; };
 
 /* ---------- sheet ---------- */
@@ -67,8 +73,8 @@ async function dash() {
 
 /* ---------- orders ---------- */
 function renderOrders() {
-  const card = o => `<div class="order ${o.status}"><div class="row"><b>${esc(o.name)} · ${esc(o.memberId)}</b><span class="pill ${esc(o.status)}">${esc(STATUS[o.status])}</span></div>
-  <div class="flav">${o.createdAt ? o.createdAt.toDate().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : ''} · ${esc(o.mode)}${o.address ? ' · ' + esc(o.address) : ''} · <a style="color:var(--gold)" href="https://wa.me/${esc(String(o.phone).replace(/\D/g, ''))}">${esc(o.phone)}</a></div>
+  const card = o => `<div class="order ${o.status}"><div class="row"><b>#${shortId(o.id)} · ${esc(o.name)} · ${esc(o.memberId)}</b><span class="pill ${esc(o.status)}">${esc(STATUS[o.status])}</span></div>
+  <div class="flav">${o.createdAt ? o.createdAt.toDate().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : ''} · ${esc(o.mode)}${o.address ? ' · ' + esc(o.address) : ''} · <a style="color:var(--gold)" href="https://wa.me/${esc(String(o.phone).replace(/\D/g, ''))}">${esc(o.phone)}</a> · <a style="color:var(--gold)" href="https://wa.me/${esc(String(o.phone).replace(/\D/g, ''))}?text=${encodeURIComponent(`Hi ${o.name}, your Crunchi order #${shortId(o.id)} is ready!`)}">Send "ready" on WhatsApp</a></div>
   <ul>${o.items.map(x => `<li>${x.q}× ${esc(x.name)}${x.detail ? ` <span class="flav">(${esc(x.detail)})</span>` : ''} — ${money(x.price * x.q)}</li>`).join('')}</ul>
   ${o.notes ? `<div><b>Notes:</b> ${esc(o.notes)}</div>` : ''}<div class="row"><b>Total</b><b class="p">${money(o.total)}</b></div>
   <div class="acts">${o.status === 'new' ? `<button class="btn small" data-st="preparing" data-id="${o.id}">Start preparing</button>` : ''}${o.status !== 'ready' ? `<button class="btn small" data-st="ready" data-id="${o.id}">Ready</button>` : ''}<button class="btn small" data-done="${o.id}">Complete + points</button><button class="btn danger small" data-st="cancelled" data-id="${o.id}">Cancel</button></div></div>`;
@@ -204,12 +210,14 @@ async function customerSheet(uid) {
   <label for="ptAmt">Add or remove points</label><div class="acts"><input id="ptAmt" type="number" placeholder="e.g. 10 or -10" style="flex:1"><button class="btn small" type="button" id="ptSave">Apply</button></div>
   ${rewards.length ? `<label for="rw">Redeem a reward</label><div class="acts"><select id="rw" style="flex:1">${rewards.map((r, i) => `<option value="${i}"${(c.points || 0) < r.points ? ' disabled' : ''}>${esc(r.label)} (${r.points} pts)</option>`).join('')}</select><button class="btn small" type="button" id="rwSave">Redeem</button></div>` : ''}
   ${c.birthday === todayMMDD() ? (c.birthdayUsedYear === yr ? '<p class="note">Birthday treat already used this year.</p>' : '<button class="btn small" type="button" id="bdUse" style="margin-top:12px">Mark birthday treat as used</button>') : ''}
+  <label for="cPw">Set a new password (customer forgot theirs)</label><div class="acts"><input id="cPw" type="text" placeholder="New password, at least 6 characters" style="flex:1"><button class="btn ghost small" type="button" id="pwSet">Set</button></div>
   <label for="cName">Name</label><div class="acts"><input id="cName" value="${esc(c.name || '')}" style="flex:1"><button class="btn ghost small" type="button" id="nameSave">Save</button></div>
   <h3 style="margin:18px 0 4px">Orders</h3>${os.map(o => `<div class="line"><div class="t"><b>${money(o.total)}</b> <span class="pill ${esc(o.status)}">${esc(STATUS[o.status])}</span><small>${o.createdAt ? o.createdAt.toDate().toLocaleString() : ''} · ${o.items.map(x => `${x.q}× ${esc(x.name)}`).join(', ')}</small></div></div>`).join('') || '<div class="empty">No orders.</div>'}`);
   const done = async (upd, msg) => { await updateDoc(doc(db, 'customers', uid), upd); toast(msg); custLoaded = false; customerSheet(uid); };
   $('#ptSave').onclick = () => { const n = parseInt(val('ptAmt'), 10); if (!n) return; if ((c.points || 0) + n < 0) return toast('Not enough points'); done({ points: increment(n) }, `${n > 0 ? '+' : ''}${n} points`); };
   if ($('#rwSave')) $('#rwSave').onclick = () => { const r = rewards[+$('#rw').value]; if ((c.points || 0) < r.points) return toast('Not enough points'); done({ points: increment(-r.points) }, 'Redeemed: ' + r.label); };
   if ($('#bdUse')) $('#bdUse').onclick = () => done({ birthdayUsedYear: yr }, 'Birthday treat used');
+  $('#pwSet').onclick = async () => { try { await adminSetPassword(uid, val('cPw')); toast('New password set. Send it to the customer on WhatsApp.'); } catch (e) { toast(errMsg(e)); } };
   $('#nameSave').onclick = () => done({ name: val('cName') }, 'Name saved');
 }
 
@@ -226,16 +234,33 @@ function settings() {
   <label for="sWa">WhatsApp number</label><input id="sWa" value="${esc(s.whatsapp)}">
   <label for="sIg">Instagram (without @)</label><input id="sIg" value="${esc(s.instagram)}">
   <div class="two" style="margin:0;gap:12px"><div><label for="sBg">Background colour</label><input id="sBg" type="color" value="${esc(s.colors?.bg || '#0E3B2C')}"></div><div><label for="sAcc">Accent colour</label><input id="sAcc" type="color" value="${esc(s.colors?.accent || '#F2C230')}"></div></div>
+  <label class="check"><input type="checkbox" id="sWaOrders" ${s.sendOrdersToWhatsApp !== false ? 'checked' : ''}> After ordering, ask customers to send the order to our WhatsApp</label>
+  <h3 style="margin-top:20px">Community</h3>
+  <label class="check"><input type="checkbox" id="sCom" ${s.communityEnabled !== false ? 'checked' : ''}> Show the community wall</label>
+  <label class="check"><input type="checkbox" id="sApprove" ${s.communityApproval !== false ? 'checked' : ''}> Customer posts need my approval before they show</label>
+  <label for="sCt">Title</label><input id="sCt" value="${esc(s.communityTitle || '')}">
+  <label for="sCi">Intro</label><textarea id="sCi" rows="2">${esc(s.communityIntro || '')}</textarea>
+  <label for="sTerms">Terms shown at registration</label><textarea id="sTerms" rows="4">${esc(s.terms || '')}</textarea>
   </div><div>
   <h3>Loyalty</h3><label for="sRate">Points per $1 spent</label><input id="sRate" type="number" min="0" step="0.5" value="${s.pointsPerDollar}">
   <label for="sRw">Rewards (<code>Reward = points</code>)</label><textarea id="sRw" rows="4">${esc((s.rewards || []).map(r => `${r.label} = ${r.points}`).join('\n'))}</textarea>
   <h3 style="margin-top:20px">Birthday offer</h3><label for="sBt">Title</label><input id="sBt" value="${esc(s.birthdayOffer?.title || '')}"><label for="sBd">Details</label><textarea id="sBd" rows="2">${esc(s.birthdayOffer?.desc || '')}</textarea>
   <button class="btn" id="sSave" type="button" style="margin-top:16px">Save settings</button>
+  <h3 style="margin-top:32px">Admins</h3><p class="note">People who can open this panel. They must register in the app first.</p><div id="admins"></div>
+  <div class="acts"><input id="aPhone" type="tel" placeholder="Their phone number" style="flex:1"><button class="btn small" id="aAdd" type="button">Add admin</button></div>
   <h3 style="margin-top:32px">Starter content</h3><p class="note">Fills an empty app with the Crunchi menu, builder and combos. Existing items stay.</p><button class="btn ghost small" id="seed" type="button">Load default menu</button>
   </div></div>`);
   $('#sSave').onclick = async () => {
-    await setDoc(doc(db, 'settings', 'site'), { open: $('#sOpen').checked, announcement: val('sAnn'), shopName: val('sName'), tagline: val('sTag'), hours: val('sHours'), address: val('sAddr'), whatsapp: val('sWa'), instagram: val('sIg').replace('@', ''), colors: { bg: $('#sBg').value, accent: $('#sAcc').value }, pointsPerDollar: Number(val('sRate')) || 0, rewards: parseLines(val('sRw')).map(x => ({ label: x.name, points: x.price })), birthdayOffer: { title: val('sBt'), desc: val('sBd') } }, { merge: true });
+    await setDoc(doc(db, 'settings', 'site'), { open: $('#sOpen').checked, announcement: val('sAnn'), shopName: val('sName'), tagline: val('sTag'), hours: val('sHours'), address: val('sAddr'), whatsapp: val('sWa'), instagram: val('sIg').replace('@', ''), colors: { bg: $('#sBg').value, accent: $('#sAcc').value }, pointsPerDollar: Number(val('sRate')) || 0, rewards: parseLines(val('sRw')).map(x => ({ label: x.name, points: x.price })), birthdayOffer: { title: val('sBt'), desc: val('sBd') }, sendOrdersToWhatsApp: $('#sWaOrders').checked, communityEnabled: $('#sCom').checked, communityApproval: $('#sApprove').checked, communityTitle: val('sCt'), communityIntro: val('sCi'), terms: val('sTerms') }, { merge: true });
     toast('Settings saved');
+  };
+  const loadAdmins = async () => { const list = (await getDocs(collection(db, 'admins'))).docs.map(d => ({ uid: d.id, ...d.data() })); $('#admins').innerHTML = list.map(a => `<div class="line"><div class="t"><b>${esc(a.name || '')}</b><small>${esc(a.phone || a.uid)}</small></div>${a.uid === auth.currentUser.uid ? '<span class="pill">You</span>' : `<button class="btn danger small" type="button" data-rmadmin="${esc(a.uid)}">Remove</button>`}</div>`).join(''); document.querySelectorAll('[data-rmadmin]').forEach(b => b.onclick = async e => { if (!confirmTwice(e.target)) return; await deleteDoc(doc(db, 'admins', b.dataset.rmadmin)); toast('Admin removed'); loadAdmins(); }); };
+  loadAdmins();
+  $('#aAdd').onclick = async () => {
+    try { const p = normPhone(val('aPhone')); const c = (await getDocs(query(collection(db, 'customers'), where('phone', '==', p)))).docs[0];
+      if (!c) return toast('No account with this number. Ask them to register in the app first.');
+      await setDoc(doc(db, 'admins', c.id), { phone: p, name: c.data().name || '', addedAt: serverTimestamp() }); $('#aPhone').value = ''; toast('Admin added'); loadAdmins();
+    } catch (e) { toast(errMsg(e)); }
   };
   $('#seed').onclick = async e => {
     if (!confirmTwice(e.target)) return;
@@ -246,4 +271,44 @@ function settings() {
     if (!offers.length) DEFAULT_OFFERS.forEach(o => b.set(doc(collection(db, 'offers')), o));
     await b.commit(); toast('Default menu loaded');
   };
+}
+
+/* ---------- community ---------- */
+let comFilter = 'pending', officialPhoto = '';
+function community() {
+  const list = comFilter === 'pending' ? pendingPosts : posts.filter(p => p.status === comFilter);
+  const card = p => `<div class="order${p.status === 'pending' ? ' new' : ''}"><div class="row"><b>${esc(p.name)}${p.official ? ' <span class="pill new">Crunchi</span>' : ` · ${esc(p.memberId)}`}</b><span class="flav">${p.createdAt ? ago(p.createdAt.toDate()) : ''}</span></div>
+  ${stars(p.rating)}${p.text ? `<div style="white-space:pre-line">${esc(p.text)}</div>` : ''}${p.photo ? `<img src="${esc(p.photo)}" alt="" style="width:100%;border-radius:12px">` : ''}
+  <div class="flav">♥ ${(p.likes || []).length} · ${p.commentCount || 0} comments${p.pinned ? ' · pinned' : ''}${p.offerId ? ' · linked to an offer' : ''}</div>
+  <div class="acts">${p.status !== 'published' ? `<button class="btn small" data-pst="published" data-pid="${p.id}">Approve</button>` : `<button class="btn ghost small" data-pin="${p.id}">${p.pinned ? 'Unpin' : 'Pin to top'}</button>`}
+  ${p.status !== 'hidden' ? `<button class="btn ghost small" data-pst="hidden" data-pid="${p.id}">Hide</button>` : ''}<button class="btn ghost small" data-pcm="${p.id}">Comments</button><button class="btn danger small" data-pdel="${p.id}">Delete</button></div></div>`;
+  V(`<h2>Community</h2><p class="sub">Approve customer posts, reply as Crunchi, and post your own news and offers.</p>
+  <div class="two"><div><div class="chips" style="margin:8px 0 14px">${[['pending', `Waiting (${pendingPosts.length})`], ['published', 'Published'], ['hidden', 'Hidden']].map(([k, l]) => `<button type="button" class="chip" data-cf="${k}" aria-pressed="${comFilter === k}">${l}</button>`).join('')}</div>
+  <div style="display:grid;gap:12px">${list.map(card).join('') || '<div class="empty">Nothing here.</div>'}</div></div>
+  <div><div class="card"><b>Post as Crunchi</b><div class="flav">Marketing posts show with the Crunchi badge. Link an offer to add an "Add to order" button.</div>
+  <label for="oText" style="margin:0">Message</label><textarea id="oText" rows="4" maxlength="1500" placeholder="New this week: Dubai chocolate crepe!"></textarea>
+  ${photoField('')}
+  <label for="oOffer" style="margin:0">Link an offer (optional)</label><select id="oOffer"><option value="">No offer</option>${offers.map(o => `<option value="${esc(o.id)}">${esc(o.title)} · ${money(o.price)}</option>`).join('')}</select>
+  <label class="check"><input type="checkbox" id="oPin" checked> Pin to the top</label>
+  <button class="btn" type="button" id="oPost">Publish</button></div></div></div>`);
+  wirePhoto();
+  document.querySelectorAll('[data-cf]').forEach(b => b.onclick = () => { comFilter = b.dataset.cf; community(); });
+  $('#oPost').onclick = async () => {
+    const text = val('oText'), photo = $('#fPhotoUrl').value; if (!text && !photo) return toast('Write a message or add a photo');
+    await addDoc(collection(db, 'posts'), { uid: auth.currentUser.uid, name: site.shopName || 'Crunchi', memberId: '', official: true, pinned: $('#oPin').checked, status: 'published', text, photo, rating: 0, likes: [], commentCount: 0, offerId: $('#oOffer').value, createdAt: serverTimestamp() });
+    toast('Published');
+  };
+  document.querySelectorAll('[data-pst]').forEach(b => b.onclick = async () => { await updateDoc(doc(db, 'posts', b.dataset.pid), { status: b.dataset.pst }); toast(b.dataset.pst === 'published' ? 'Approved' : 'Hidden'); });
+  document.querySelectorAll('[data-pin]').forEach(b => b.onclick = async () => { const p = posts.find(x => x.id === b.dataset.pin); await updateDoc(doc(db, 'posts', p.id), { pinned: !p.pinned }); });
+  document.querySelectorAll('[data-pdel]').forEach(b => b.onclick = async e => { if (!confirmTwice(e.target)) return; await deleteDoc(doc(db, 'posts', b.dataset.pdel)); toast('Deleted'); });
+  document.querySelectorAll('[data-pcm]').forEach(b => b.onclick = () => commentsSheet(b.dataset.pcm));
+}
+async function commentsSheet(id) {
+  const p = posts.find(x => x.id === id);
+  const list = (await getDocs(query(collection(db, 'posts', id, 'comments'), orderBy('createdAt')))).docs.map(d => ({ id: d.id, ...d.data() }));
+  openSheet(`${head('Comments')}<div class="flav" style="margin-bottom:8px">On: ${esc((p.text || 'photo').slice(0, 80))}</div>
+  ${list.map(c => `<div class="line"><div class="t"><b>${esc(c.name)}</b>${c.official ? ' <span class="pill new">Crunchi</span>' : ''}${c.status === 'hidden' ? ' <span class="pill cancelled">hidden</span>' : ''}<div>${esc(c.text)}</div></div><button class="btn ghost small" type="button" data-ch="${c.id}" data-to="${c.status === 'hidden' ? 'published' : 'hidden'}">${c.status === 'hidden' ? 'Show' : 'Hide'}</button></div>`).join('') || '<div class="empty">No comments.</div>'}
+  <label for="rText">Reply as Crunchi</label><div class="acts"><input id="rText" maxlength="500" style="flex:1"><button class="btn small" type="button" id="rSend">Reply</button></div>`);
+  document.querySelectorAll('[data-ch]').forEach(b => b.onclick = async () => { await updateDoc(doc(db, 'posts', id, 'comments', b.dataset.ch), { status: b.dataset.to }); commentsSheet(id); });
+  $('#rSend').onclick = async () => { const text = val('rText'); if (!text) return; await addDoc(collection(db, 'posts', id, 'comments'), { uid: auth.currentUser.uid, name: site.shopName || 'Crunchi', official: true, text, status: 'published', createdAt: serverTimestamp() }); await updateDoc(doc(db, 'posts', id), { commentCount: increment(1) }); toast('Reply posted'); commentsSheet(id); };
 }

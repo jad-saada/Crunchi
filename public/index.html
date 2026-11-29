@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Crunchi — Order</title>
 <meta name="theme-color" content="#0E3B2C">
-<meta name="description" content="Build your crepe, waffle or shake, order ahead and collect Crunchi points.">
+<meta name="description" content="Crunchi menu, online ordering, member points and community.">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/icon-192.png">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
@@ -65,15 +65,23 @@ footer{border-top:1px solid var(--line)}footer .wrap{display:flex;flex-wrap:wrap
 <form id="form">
 <label>How do you want it?</label>
 <div class="chips"><button type="button" class="chip" data-mode="Pickup" aria-pressed="true">Pickup</button><button type="button" class="chip" data-mode="Delivery" aria-pressed="false">Delivery</button></div>
-<div id="addrBox" hidden><label for="addr">Delivery address</label><input id="addr" autocomplete="street-address" placeholder="Area, street, building"></div>
+<div id="addrBox" hidden><label for="addr">Delivery address</label><input id="addr" autocomplete="street-address" placeholder="Area, street, building, floor"></div>
 <label for="notes">Notes</label><textarea id="notes" rows="2" placeholder="Less sugar, extra napkins…"></textarea>
 <button class="btn" type="submit" id="placeBtn" style="margin-top:16px;width:100%">Place order</button>
-<p class="note">You'll log in with your phone number to place the order. You can follow its status in your account.</p>
+<p class="note" id="orderNote">Browsing is free. To place an order, log in or register once with your phone number.</p>
 </form>
 </div>
 </div></section>
 
-<section class="band" id="account" hidden><div class="wrap">
+<section class="band" id="community" hidden><div class="wrap">
+<h2 id="cTitle">Crunchi Community</h2><p class="sub" id="cIntro"></p>
+<div class="two">
+<div id="feed"><div class="empty">Loading posts…</div></div>
+<aside id="composer"></aside>
+</div>
+</div></section>
+
+<section class="band alt" id="account" hidden><div class="wrap">
 <div class="row" style="align-items:center"><h2>My Crunchi</h2><button class="btn ghost small" id="logout" type="button">Log out</button></div>
 <div class="two">
 <div>
@@ -84,6 +92,10 @@ footer{border-top:1px solid var(--line)}footer .wrap{display:flex;flex-wrap:wrap
 <p class="note">Show this card at the counter to collect or use points.</p>
 <div id="bday"></div>
 <h3 style="margin:24px 0 6px">Rewards</h3><div id="rewards"></div>
+<details style="margin-top:22px"><summary style="cursor:pointer;font-weight:700;min-height:44px;display:flex;align-items:center">Change password</summary>
+<label for="pwOld">Current password</label><input id="pwOld" type="password" autocomplete="current-password">
+<label for="pwNew">New password</label><input id="pwNew" type="password" autocomplete="new-password" minlength="6">
+<button class="btn small" id="pwSave" type="button" style="margin-top:10px">Save new password</button></details>
 </div>
 <div><h3 style="margin:0 0 6px">My orders</h3><div id="history"><div class="empty">No orders yet.</div></div></div>
 </div>
@@ -92,11 +104,33 @@ footer{border-top:1px solid var(--line)}footer .wrap{display:flex;flex-wrap:wrap
 <footer class="band"><div class="wrap" id="foot"></div></footer>
 
 <div class="sheet" id="login" role="dialog" aria-modal="true" aria-labelledby="loginTitle"><div class="box">
-<div class="row" style="align-items:center"><h3 class="big" id="loginTitle" style="font-size:26px">Log in</h3><button class="btn ghost small" type="button" data-close aria-label="Close">✕</button></div>
-<div id="stepPhone"><p class="sub">We'll send a code to your WhatsApp.</p><label for="phone">Phone number</label><input id="phone" type="tel" inputmode="tel" autocomplete="tel" placeholder="70 123 456"><button class="btn" id="sendBtn" type="button" style="width:100%;margin-top:14px">Send code on WhatsApp</button></div>
-<div id="stepCode" hidden><p class="sub">Enter the 6-digit code we sent to <b id="sentTo"></b>.</p><label for="code">Code</label><input id="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="123456"><button class="btn" id="verifyBtn" type="button" style="width:100%;margin-top:14px">Log in</button><button class="btn ghost small" id="backBtn" type="button" style="margin-top:10px">Change number</button></div>
-<div id="stepProfile" hidden><p class="sub">Welcome! Tell us a bit about you.</p><label for="pName">Your name</label><input id="pName" autocomplete="name" maxlength="60"><label for="pBday">Birthday <span style="color:var(--mute);font-weight:500">(for a birthday treat; can only be set once)</span></label><input id="pBday" type="date"><button class="btn" id="saveProfile" type="button" style="width:100%;margin-top:14px">Continue</button></div>
-<p class="note" id="loginErr" style="color:var(--bad)"></p>
+<div class="row" style="align-items:center"><h3 class="big" id="loginTitle" style="font-size:26px">Welcome</h3><button class="btn ghost small" type="button" data-close aria-label="Close">✕</button></div>
+<div class="chips" style="margin:12px 0 4px"><button type="button" class="chip" data-auth="login" aria-pressed="true">Log in</button><button type="button" class="chip" data-auth="register" aria-pressed="false">Register</button></div>
+<form id="fLogin" autocomplete="on">
+<label for="lPhone">Phone number</label><input id="lPhone" type="tel" inputmode="tel" autocomplete="username" placeholder="70 123 456" required>
+<label for="lPw">Password</label><input id="lPw" type="password" autocomplete="current-password" required>
+<label class="check"><input type="checkbox" id="lShow"> Show password</label>
+<button class="btn" type="submit" style="width:100%;margin-top:6px">Log in</button>
+<p class="note">Forgot your password? <a id="forgot" style="color:var(--gold)" href="#">Message us on WhatsApp</a> and we'll reset it.</p>
+</form>
+<form id="fReg" hidden autocomplete="on">
+<label for="rName">Your name</label><input id="rName" autocomplete="name" maxlength="60" required>
+<label for="rPhone">Phone number <span style="color:var(--mute);font-weight:500">(this is your username)</span></label><input id="rPhone" type="tel" inputmode="tel" autocomplete="username" placeholder="70 123 456" required>
+<label for="rPw">Choose a password <span style="color:var(--mute);font-weight:500">(at least 6 characters)</span></label><input id="rPw" type="password" autocomplete="new-password" minlength="6" required>
+<label for="rBday">Birthday <span style="color:var(--mute);font-weight:500">(optional, for a birthday treat; set once)</span></label><input id="rBday" type="date">
+<label class="check" style="align-items:flex-start"><input type="checkbox" id="rTerms" required> <span>I agree to the <a href="#" id="termsLink" style="color:var(--gold)">terms and privacy note</a></span></label>
+<p class="note" id="termsText" hidden></p>
+<button class="btn" type="submit" style="width:100%;margin-top:6px">Create my account</button>
+</form>
+<p class="note" id="loginErr" style="color:var(--bad)" role="alert"></p>
+</div></div>
+
+<div class="sheet" id="sent" role="dialog" aria-modal="true" aria-labelledby="sentTitle"><div class="box" style="text-align:center">
+<h3 class="big" id="sentTitle" style="font-size:28px">Order received!</h3>
+<p class="sub" id="sentText"></p>
+<a class="btn" id="sentWa" href="#" target="_blank" rel="noopener" style="width:100%;margin-top:16px">Send to Crunchi on WhatsApp</a>
+<p class="note">This sends your order details to our WhatsApp so we can confirm quickly.</p>
+<button class="btn ghost small" type="button" data-close style="margin-top:8px">Done</button>
 </div></div>
 
 <div class="toast" id="toast" role="status"></div>

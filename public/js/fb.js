@@ -1,7 +1,14 @@
 // Shared setup + helpers for the customer app and the admin panel.
 // Uses the real Firebase backend when js/config.js is filled in, otherwise a demo that runs on this device.
-import { DEMO, auth, db, fs, onAuthStateChanged, signOut, sendCode, verifyCode, uploadPhoto } from './backend.js';
-export { DEMO, auth, db, fs, onAuthStateChanged, signOut, sendCode, verifyCode, uploadPhoto };
+import { DEMO, auth, db, fs, onAuthStateChanged, signOut, register, login, changePassword, adminSetPassword, uploadPhoto } from './backend.js';
+export { DEMO, auth, db, fs, onAuthStateChanged, signOut, register, login, changePassword, adminSetPassword, uploadPhoto };
+export { normPhone } from './util.js';
+
+// Admins are listed in the admins collection (rules check the same list).
+export const isAdmin = async uid => !!uid && (await fs.getDoc(fs.doc(db, 'admins', uid))).exists();
+export const shortId = id => String(id || '').slice(-5).toUpperCase();
+export const ago = d => { if (!d) return 'just now'; const s = (Date.now() - d.getTime()) / 1000; if (s < 60) return 'just now'; if (s < 3600) return Math.floor(s / 60) + ' min ago'; if (s < 86400) return Math.floor(s / 3600) + ' h ago'; if (s < 604800) return Math.floor(s / 86400) + ' d ago'; return d.toLocaleDateString(); };
+export const stars = n => n ? '<span class="stars" aria-label="' + n + ' out of 5 stars">' + '★'.repeat(n) + '<span style="opacity:.3">' + '★'.repeat(5 - n) + '</span></span>' : '';
 export * from './defaults.js';
 
 export const $ = s => document.querySelector(s);
@@ -29,6 +36,6 @@ if (DEMO && !document.getElementById('demoBar')) {
   const d = document.createElement('div'); d.id = 'demoBar';
   d.style.cssText = 'background:#FFE9A8;color:#3A2A00;font:600 13px Inter,sans-serif;text-align:center;padding:6px 12px';
   const onAdmin = location.pathname.endsWith('admin.html');
-  d.innerHTML = 'Demo mode: data stays on this device; the login code shows on screen. ' + (onAdmin ? '<a href="index.html" style="color:#3A2A00">Open the customer app</a>' : '<a href="admin.html" style="color:#3A2A00">Open the admin panel</a>');
+  d.innerHTML = 'Demo mode: everything is saved on this device only. ' + (onAdmin ? '<a href="index.html" style="color:#3A2A00">Open the customer app</a>' : '<a href="admin.html" style="color:#3A2A00">Open the admin panel</a>');
   document.body.prepend(d);
 }

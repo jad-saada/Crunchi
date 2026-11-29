@@ -7,6 +7,10 @@ export const DEFAULT_SITE = {
   rewards: [{ points: 50, label: 'Free topping' }, { points: 100, label: 'Free classic crepe' }, { points: 200, label: 'Free waffle + M shake' }],
   birthdayOffer: { title: 'Happy birthday!', desc: 'A free classic crepe on us today. Show your member card at the counter.' },
   colors: { bg: '#0E3B2C', accent: '#F2C230' },
+  sendOrdersToWhatsApp: true,
+  communityEnabled: true, communityApproval: true,
+  communityTitle: 'Crunchi Community', communityIntro: 'Share your favourite order, a photo, or a story. Registered members only.',
+  terms: 'By registering you agree that Crunchi stores your name, phone number and birthday to manage your orders, points and offers, and may contact you on WhatsApp about your orders. Posts you share in the community can be shown publicly in the app and in Crunchi marketing. You can ask us to delete your account at any time.',
   sections: [
     { id: 'signatures', title: 'Signatures', subtitle: 'Only at Crunchi.' },
     { id: 'cakes', title: 'Mini cakes & cups', subtitle: '' },

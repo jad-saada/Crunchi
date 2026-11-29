@@ -2,4 +2,4 @@
 import { firebaseConfig } from './config.js';
 export const DEMO = !firebaseConfig.apiKey || firebaseConfig.apiKey.includes('PASTE');
 const B = DEMO ? await import('./demo.js') : await import('./live.js');
-export const { auth, db, fs, onAuthStateChanged, signOut, sendCode, verifyCode, uploadPhoto } = B;
+export const { auth, db, fs, onAuthStateChanged, signOut, register, login, changePassword, adminSetPassword, uploadPhoto } = B;

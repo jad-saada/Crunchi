@@ -28,12 +28,14 @@
 </div></nav>
 
 <main class="band"><div class="wrap" id="main">
-<div id="gate"><h1>Admin login</h1><p class="sub">Only phone numbers set as admin can enter.</p>
-<div style="max-width:420px">
-<div id="stepPhone"><label for="phone">Phone number</label><input id="phone" type="tel" autocomplete="tel" placeholder="70 628 318"><button class="btn" id="sendBtn" type="button" style="margin-top:14px">Send code on WhatsApp</button></div>
-<div id="stepCode" hidden><label for="code">Code sent to <b id="sentTo"></b></label><input id="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6"><button class="btn" id="verifyBtn" type="button" style="margin-top:14px">Log in</button></div>
-<p class="note" id="loginErr" style="color:var(--bad)"></p>
-</div></div>
+<div id="gate"><h1>Admin login</h1><p class="sub">Log in with the same phone number and password you use in the app. Only accounts added as admin can enter.</p>
+<form id="fLogin" style="max-width:420px">
+<label for="phone">Phone number</label><input id="phone" type="tel" autocomplete="username" placeholder="70 628 318" required>
+<label for="pw">Password</label><input id="pw" type="password" autocomplete="current-password" required>
+<button class="btn" type="submit" style="margin-top:14px">Log in</button>
+<p class="note" id="loginErr" style="color:var(--bad)" role="alert"></p>
+<p class="note">First time? Register in the app first; the owner's number is made admin automatically.</p>
+</form></div>
 <div id="view" hidden></div>
 </div></main>
 

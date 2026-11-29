@@ -2,39 +2,79 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
     function signedIn() { return request.auth != null; }
-    function isAdmin() { return signedIn() && request.auth.token.admin == true; }
+    function isAdmin() { return signedIn() && exists(/databases/$(database)/documents/admins/$(request.auth.uid)); }
+    function isMember() { return signedIn() && exists(/databases/$(database)/documents/customers/$(request.auth.uid)); }
+    function loginPhone() { return '+' + request.auth.token.email.split('@')[0]; }
+    function onlyChanged(keys) { return request.resource.data.diff(resource.data).affectedKeys().hasOnly(keys); }
+    function approvalOn() { return get(/databases/$(database)/documents/settings/site).data.get('communityApproval', true) != false; }
 
-    // Public content, editable only by admins
+    // Anyone can browse the menu; only admins change it.
     match /settings/{id} { allow read: if true; allow write: if isAdmin(); }
     match /items/{id}    { allow read: if true; allow write: if isAdmin(); }
     match /offers/{id}   { allow read: if true; allow write: if isAdmin(); }
 
-    // Customer profiles are created by the login function.
-    // A customer may change only their name, and set their birthday once.
+    match /admins/{uid} { allow read: if isAdmin() || (signedIn() && request.auth.uid == uid); allow write: if isAdmin(); }
+
+    // Register once: the profile must match the login phone. Points and member ID are set by the server/admin.
     match /customers/{uid} {
       allow read: if isAdmin() || (signedIn() && request.auth.uid == uid);
+      allow create: if signedIn() && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly(['phone', 'name', 'birthday', 'points', 'birthdayUsedYear', 'memberId', 'termsAccepted', 'createdAt'])
+        && request.resource.data.phone == loginPhone()
+        && request.resource.data.points == 0 && request.resource.data.memberId == '' && request.resource.data.birthdayUsedYear == 0
+        && request.resource.data.termsAccepted == true
+        && request.resource.data.name is string && request.resource.data.name.size() > 0 && request.resource.data.name.size() <= 60;
       allow update: if isAdmin() || (
-        signedIn() && request.auth.uid == uid
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'birthday'])
+        signedIn() && request.auth.uid == uid && onlyChanged(['name', 'birthday'])
         && request.resource.data.name is string && request.resource.data.name.size() <= 60
         && (resource.data.birthday == '' || request.resource.data.birthday == resource.data.birthday)
       );
-      allow create, delete: if isAdmin();
+      allow delete: if isAdmin();
     }
 
     match /orders/{id} {
       allow read: if isAdmin() || (signedIn() && resource.data.uid == request.auth.uid);
-      allow create: if signedIn()
+      allow create: if isMember()
         && request.resource.data.uid == request.auth.uid
         && request.resource.data.status == 'new'
         && request.resource.data.pointsAwarded == false
         && request.resource.data.items is list
-        && request.resource.data.items.size() > 0
-        && request.resource.data.items.size() <= 50;
+        && request.resource.data.items.size() > 0 && request.resource.data.items.size() <= 50;
       allow update, delete: if isAdmin();
     }
 
+    // Community: anyone can read published posts; only registered members can post, like or comment.
+    match /posts/{id} {
+      allow read: if resource.data.status == 'published' || isAdmin() || (signedIn() && resource.data.uid == request.auth.uid);
+      allow create: if isAdmin() || (isMember()
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.official == false && request.resource.data.pinned == false
+        && request.resource.data.offerId == ''
+        && request.resource.data.likes.size() == 0 && request.resource.data.commentCount == 0
+        && request.resource.data.text is string && request.resource.data.text.size() <= 1000
+        && request.resource.data.rating is int && request.resource.data.rating >= 0 && request.resource.data.rating <= 5
+        && (request.resource.data.status == 'pending' || (request.resource.data.status == 'published' && !approvalOn())));
+      allow update: if isAdmin()
+        // like / unlike: only your own id may be added or removed
+        || (isMember() && resource.data.status == 'published' && onlyChanged(['likes'])
+            && request.resource.data.likes.toSet().difference(resource.data.likes.toSet()).hasOnly([request.auth.uid])
+            && resource.data.likes.toSet().difference(request.resource.data.likes.toSet()).hasOnly([request.auth.uid]))
+        // comment counter goes up by one
+        || (isMember() && resource.data.status == 'published' && onlyChanged(['commentCount'])
+            && request.resource.data.commentCount == resource.data.commentCount + 1);
+      allow delete: if isAdmin() || (signedIn() && resource.data.uid == request.auth.uid);
+
+      match /comments/{cid} {
+        allow read: if true;
+        allow create: if isAdmin() || (isMember()
+          && request.resource.data.uid == request.auth.uid && request.resource.data.official == false
+          && request.resource.data.status == 'published'
+          && request.resource.data.text is string && request.resource.data.text.size() > 0 && request.resource.data.text.size() <= 500);
+        allow update: if isAdmin();
+        allow delete: if isAdmin() || (signedIn() && resource.data.uid == request.auth.uid);
+      }
+    }
+
     match /counters/{id} { allow read, write: if isAdmin(); }
-    match /otp/{id}      { allow read, write: if false; }  // server only
   }
 }
