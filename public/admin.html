@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Crunchi Admin</title>
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#0E3B2C">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Archivo+Black&family=Inter:wght@400;500;600;700;800&family=Pacifico&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/style.css">
+<style>
+.order{background:var(--card);border-radius:16px;padding:16px;display:flex;flex-direction:column;gap:8px}
+.order.new{outline:2px solid var(--gold)}
+.order ul{margin:0;padding-left:18px}
+.acts{display:flex;gap:8px;flex-wrap:wrap}
+.thumb{width:56px;height:56px;border-radius:10px;object-fit:cover;background:var(--card)}
+.preview{max-width:100%;max-height:180px;border-radius:12px;margin-top:8px}
+#reader{width:100%;max-width:360px;margin-top:12px}
+</style>
+</head>
+<body>
+<nav><div class="wrap">
+<span class="logo">Crunchi</span><span class="pill">Admin</span>
+<div class="tabs" id="tabs" style="flex:1"></div>
+<button class="btn ghost small" id="logout" type="button" hidden>Log out</button>
+</div></nav>
+
+<main class="band"><div class="wrap" id="main">
+<div id="gate"><h1>Admin login</h1><p class="sub">Only phone numbers set as admin can enter.</p>
+<div style="max-width:420px">
+<div id="stepPhone"><label for="phone">Phone number</label><input id="phone" type="tel" autocomplete="tel" placeholder="70 628 318"><button class="btn" id="sendBtn" type="button" style="margin-top:14px">Send code on WhatsApp</button></div>
+<div id="stepCode" hidden><label for="code">Code sent to <b id="sentTo"></b></label><input id="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6"><button class="btn" id="verifyBtn" type="button" style="margin-top:14px">Log in</button></div>
+<p class="note" id="loginErr" style="color:var(--bad)"></p>
+</div></div>
+<div id="view" hidden></div>
+</div></main>
+
+<div class="sheet" id="sheet" role="dialog" aria-modal="true"><div class="box" id="sheetBox"></div></div>
+<div class="toast" id="toast" role="status"></div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+<script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+<script type="module" src="js/admin.js"></script>
+</body>
+</html>
