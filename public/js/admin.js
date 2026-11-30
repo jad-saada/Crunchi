@@ -100,7 +100,7 @@ $('#view').addEventListener('click', async e => {
         const p = Math.floor((o.subtotal ?? o.total ?? 0) * (Number(site.pointsPerDollar) || 0));
         t.update(oRef, { status: 'completed', pointsAwarded: true, pointsGiven: p });
         const ref = !!(refUid && !c.referralDone);
-        const cu = { points: increment(p + (ref ? Number(rf.newPoints) || 0 : 0)) }; if (ref) cu.referralDone = true;
+        const cu = { points: increment(p + (ref ? Number(rf.newPoints) || 0 : 0)), phoneVerified: true }; if (ref) cu.referralDone = true;
         t.update(cRef, cu);
         if (ref) t.update(doc(db, 'customers', refUid), { points: increment(Number(rf.referrerPoints) || 0) });
         return { p, ref };
@@ -196,7 +196,7 @@ async function renderCustomers() {
   V(`<h2>Customers</h2><p class="sub">${customers.length} members${bdays.length ? ` · Birthdays today: ${bdays.map(c => esc(c.name || c.memberId)).join(', ')}` : ''}</p>
   <div class="acts" style="margin-top:12px"><input id="cSearch" placeholder="Search member ID, phone or name" value="${esc(search)}" style="flex:1;min-width:220px"><button class="btn small" id="scan" type="button">Scan member card</button><button class="btn ghost small" id="csv" type="button">Export CSV</button><button class="btn ghost small" id="reload" type="button">Refresh</button></div>
   <div class="scroll" style="margin-top:12px"><table><thead><tr><th>Member</th><th>Name</th><th>Phone</th><th>Birthday</th><th class="num">Points</th></tr></thead><tbody>
-  ${list.map(c => `<tr data-c="${esc(c.uid)}" style="cursor:pointer"><td><b>${esc(c.memberId)}</b></td><td>${esc(c.name || '—')}</td><td>${esc(c.phone)}</td><td>${esc(c.birthday || '—')}</td><td class="num">${c.points || 0}</td></tr>`).join('') || '<tr><td colspan="5" class="empty">No match.</td></tr>'}</tbody></table></div>`);
+  ${list.map(c => `<tr data-c="${esc(c.uid)}" style="cursor:pointer"><td><b>${esc(c.memberId)}</b>${c.phoneVerified ? ' <span class="pill ready" title="Confirmed by a completed WhatsApp order">✓ Verified</span>' : ''}</td><td>${esc(c.name || '—')}</td><td>${esc(c.phone)}</td><td>${esc(c.birthday || '—')}</td><td class="num">${c.points || 0}</td></tr>`).join('') || '<tr><td colspan="5" class="empty">No match.</td></tr>'}</tbody></table></div>`);
   $('#cSearch').oninput = e => { search = e.target.value; const pos = e.target.selectionStart; renderCustomers().then(() => { const s = $('#cSearch'); s.focus(); s.setSelectionRange(pos, pos); }); };
   $('#reload').onclick = async () => { custLoaded = false; renderCustomers(); };
   $('#scan').onclick = scanCard;
@@ -218,7 +218,7 @@ async function customerSheet(uid) {
   const spent = os.filter(o => o.status === 'completed').reduce((t, o) => t + o.total, 0);
   const yr = new Date().getFullYear(); const rewards = (site.rewards || []).slice().sort((a, b) => a.points - b.points);
   openSheet(`${head(c.name || c.memberId)}
-  <div class="member" style="grid-template-columns:minmax(0,1fr)"><div><div class="id">${esc(c.memberId)}</div><div>${esc(c.phone)} · birthday ${esc(c.birthday || 'not set')}</div><div style="font-weight:800;font-size:22px;margin-top:6px">${c.points || 0} points</div><div style="font-size:14px">Spent ${money(spent)} in last ${os.length} orders</div></div></div>
+  <div class="member" style="grid-template-columns:minmax(0,1fr)"><div><div class="id">${esc(c.memberId)}</div><div>${esc(c.phone)} ${c.phoneVerified ? '· ✓ verified by a completed order' : '· not verified yet (verified on first completed order)'} · birthday ${esc(c.birthday || 'not set')}</div><div style="font-weight:800;font-size:22px;margin-top:6px">${c.points || 0} points</div><div style="font-size:14px">Spent ${money(spent)} in last ${os.length} orders</div></div></div>
   <label for="ptAmt">Add or remove points</label><div class="acts"><input id="ptAmt" type="number" placeholder="e.g. 10 or -10" style="flex:1"><button class="btn small" type="button" id="ptSave">Apply</button></div>
   ${rewards.length ? `<label for="rw">Redeem a reward</label><div class="acts"><select id="rw" style="flex:1">${rewards.map((r, i) => `<option value="${i}"${(c.points || 0) < r.points ? ' disabled' : ''}>${esc(r.label)} (${r.points} pts)</option>`).join('')}</select><button class="btn small" type="button" id="rwSave">Redeem</button></div>` : ''}
   ${c.birthday === todayMMDD() ? (c.birthdayUsedYear === yr ? '<p class="note">Birthday treat already used this year.</p>' : '<button class="btn small" type="button" id="bdUse" style="margin-top:12px">Mark birthday treat as used</button>') : ''}
