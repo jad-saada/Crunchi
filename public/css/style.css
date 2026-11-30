@@ -78,3 +78,9 @@ table{width:100%;border-collapse:collapse}td,th{padding:10px 8px;border-bottom:1
 .comments{border-top:1px solid var(--line);padding-top:6px}
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
 .chip[data-star]{color:var(--gold)}.chip[data-star][aria-pressed=true]{color:var(--dark)}
+/* Arabic / RTL */
+[dir=rtl] body{font-family:Cairo,Inter,system-ui,sans-serif}
+[dir=rtl] h1,[dir=rtl] h2,[dir=rtl] h3.big,[dir=rtl] .member .id{font-family:Cairo,'Archivo Black',sans-serif;font-weight:900}
+[dir=rtl] .total,[dir=rtl] .combo .p,[dir=rtl] .stat b{font-family:Cairo,'Archivo Black',sans-serif;font-weight:900}
+[dir=rtl] td,[dir=rtl] th{text-align:right}
+.badge{display:inline-block;background:var(--gold);color:var(--dark);border-radius:999px;padding:2px 10px;font-size:12px;font-weight:800}

@@ -3,17 +3,17 @@
 import { DEFAULT_SITE, DEFAULT_BUILDER, DEFAULT_ITEMS, DEFAULT_OFFERS } from './defaults.js';
 import { normPhone, shrinkImage } from './util.js';
 
-const KEY = 'crunchiDemoDB2', UKEY = 'crunchiDemoUser2';
+const KEY = 'crunchiDemoDB3', UKEY = 'crunchiDemoUser3';
 let store;
 const load = () => { try { store = JSON.parse(localStorage.getItem(KEY)); } catch (e) { store = null; } };
 const persist = () => { try { localStorage.setItem(KEY, JSON.stringify(store)); } catch (e) { console.warn('Demo storage is full'); } };
 const newId = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
 load();
 if (!store) {
-  store = { cols: { settings: { site: DEFAULT_SITE, builder: DEFAULT_BUILDER }, items: {}, offers: {}, customers: {}, orders: {}, posts: {}, admins: {}, counters: { members: { next: 1 } } }, users: {} };
+  store = { cols: { settings: { site: DEFAULT_SITE, builder: DEFAULT_BUILDER }, items: {}, offers: {}, customers: {}, orders: {}, posts: {}, admins: {}, feedback: {}, counters: { members: { next: 1 } } }, users: {} };
   DEFAULT_ITEMS.forEach(i => store.cols.items[newId()] = i);
   DEFAULT_OFFERS.forEach(o => store.cols.offers[newId()] = o);
-  store.cols.posts[newId()] = { uid: 'crunchi', name: 'Crunchi', memberId: '', official: true, pinned: true, status: 'published', text: 'Welcome to the Crunchi community! Share a photo of your order, tell us what you loved, and watch here for new flavours and offers.', photo: '', rating: 0, likes: [], commentCount: 0, offerId: '', createdAt: { _ts: Date.now() } };
+  store.cols.posts[newId()] = { uid: 'crunchi', name: 'Crunchi', memberId: '', official: true, pinned: true, status: 'published', text: 'Welcome to the Crunchi community! Share a photo of your order, tell us what you loved, and watch here for new flavours and offers.\nأهلاً بكم في مجتمع كرانشي! شاركونا صور طلباتكم وتجاربكم، وتابعوا هنا النكهات والعروض الجديدة.', photo: '', rating: 0, likes: [], commentCount: 0, offerId: '', award: '', createdAt: { _ts: Date.now() } };
   persist();
 }
 const col = c => (store.cols[c] ||= {});
@@ -90,14 +90,14 @@ export function onAuthStateChanged(_a, cb) { authL.add(cb); setTimeout(() => cb(
 export async function signOut() { localStorage.removeItem(UKEY); authNotify(); }
 const hash = async s => { const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode('crunchi:' + s)); return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join(''); };
 
-export async function register({ phone, password, name, birthday }) {
+export async function register({ phone, password, name, birthday, referredBy = '' }) {
   const p = normPhone(phone);
   if (store.users[p]) throw new Error('This phone number is already registered. Log in instead.');
   if (String(password).length < 6) throw new Error('Password must be at least 6 characters.');
   const uid = 'u' + p.replace(/\D/g, '');
   const n = col('counters').members?.next || 1; col('counters').members = { next: n + 1 };
   store.users[p] = { uid, pw: await hash(password) };
-  col('customers')[uid] = { memberId: 'CR-' + String(n).padStart(5, '0'), phone: p, name, birthday: birthday || '', points: 0, birthdayUsedYear: 0, termsAccepted: true, createdAt: { _ts: Date.now() } };
+  col('customers')[uid] = { memberId: 'CR-' + String(n).padStart(5, '0'), phone: p, name, birthday: birthday || '', points: 0, birthdayUsedYear: 0, termsAccepted: true, referredBy: String(referredBy).slice(0, 12), referralDone: false, createdAt: { _ts: Date.now() } };
   if (!Object.keys(col('admins')).length) col('admins')[uid] = { phone: p, name, addedAt: { _ts: Date.now() } }; // demo: the first account becomes the owner/admin
   persist(); localStorage.setItem(UKEY, JSON.stringify({ uid, phone: p })); authNotify(); notify();
 }

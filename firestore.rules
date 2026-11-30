@@ -19,7 +19,8 @@ service cloud.firestore {
     match /customers/{uid} {
       allow read: if isAdmin() || (signedIn() && request.auth.uid == uid);
       allow create: if signedIn() && request.auth.uid == uid
-        && request.resource.data.keys().hasOnly(['phone', 'name', 'birthday', 'points', 'birthdayUsedYear', 'memberId', 'termsAccepted', 'createdAt'])
+        && request.resource.data.keys().hasOnly(['phone', 'name', 'birthday', 'points', 'birthdayUsedYear', 'memberId', 'termsAccepted', 'referredBy', 'referralDone', 'createdAt'])
+        && request.resource.data.referredBy is string && request.resource.data.referredBy.size() <= 12 && request.resource.data.referralDone == false
         && request.resource.data.phone == loginPhone()
         && request.resource.data.points == 0 && request.resource.data.memberId == '' && request.resource.data.birthdayUsedYear == 0
         && request.resource.data.termsAccepted == true
@@ -38,6 +39,8 @@ service cloud.firestore {
         && request.resource.data.uid == request.auth.uid
         && request.resource.data.status == 'new'
         && request.resource.data.pointsAwarded == false
+        && request.resource.data.get('paid', false) == false
+        && request.resource.data.get('payment', 'cash') in ['cash', 'whish']
         && request.resource.data.items is list
         && request.resource.data.items.size() > 0 && request.resource.data.items.size() <= 50;
       allow update, delete: if isAdmin();
@@ -49,7 +52,7 @@ service cloud.firestore {
       allow create: if isAdmin() || (isMember()
         && request.resource.data.uid == request.auth.uid
         && request.resource.data.official == false && request.resource.data.pinned == false
-        && request.resource.data.offerId == ''
+        && request.resource.data.offerId == '' && request.resource.data.award == ''
         && request.resource.data.likes.size() == 0 && request.resource.data.commentCount == 0
         && request.resource.data.text is string && request.resource.data.text.size() <= 1000
         && request.resource.data.rating is int && request.resource.data.rating >= 0 && request.resource.data.rating <= 5
@@ -73,6 +76,19 @@ service cloud.firestore {
         allow update: if isAdmin();
         allow delete: if isAdmin() || (signedIn() && resource.data.uid == request.auth.uid);
       }
+    }
+
+    // One private rating per completed order (document id = order id).
+    match /feedback/{orderId} {
+      allow read: if isAdmin() || (signedIn() && resource.data.uid == request.auth.uid);
+      allow create: if isMember() && request.resource.data.uid == request.auth.uid
+        && request.resource.data.orderId == orderId
+        && get(/databases/$(database)/documents/orders/$(orderId)).data.uid == request.auth.uid
+        && get(/databases/$(database)/documents/orders/$(orderId)).data.status == 'completed'
+        && request.resource.data.rating is int && request.resource.data.rating >= 1 && request.resource.data.rating <= 5
+        && request.resource.data.text is string && request.resource.data.text.size() <= 1000;
+      allow update: if false;
+      allow delete: if isAdmin();
     }
 
     match /counters/{id} { allow read, write: if isAdmin(); }

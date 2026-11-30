@@ -12,7 +12,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Crunchi">
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Archivo+Black&family=Inter:wght@400;500;600;700;800&family=Pacifico&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Archivo+Black&family=Inter:wght@400;500;600;700;800&family=Pacifico&family=Cairo:wght@400;600;700;900&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="css/style.css">
 <style>
 .builder{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);gap:28px;margin-top:24px}
@@ -20,11 +20,13 @@
 .n{background:var(--gold);color:var(--dark);border-radius:999px;width:26px;height:26px;display:inline-grid;place-items:center;font-size:13px;font-weight:800}
 .tier{font-size:13px;color:var(--gold);font-weight:700;margin:12px 0 6px}
 .sum{background:var(--gold);color:var(--dark);border-radius:20px;padding:24px;position:sticky;top:84px;align-self:start}
-.sum .price{font-family:'Archivo Black',sans-serif;font-size:clamp(44px,6vw,64px);line-height:1}
+.sum .price{font-family:'Archivo Black',Cairo,sans-serif;font-size:clamp(44px,6vw,64px);line-height:1}
 .sum ul{margin:14px 0 18px;padding:0;list-style:none;font-weight:600}
 .sum li{display:flex;justify-content:space-between;gap:10px;padding:4px 0;border-bottom:1px dashed rgba(14,59,44,.3)}
 .sum .btn{background:var(--dark);color:var(--gold);width:100%}
 footer{border-top:1px solid var(--line)}footer .wrap{display:flex;flex-wrap:wrap;gap:12px 32px;justify-content:space-between;color:var(--soft)}
+.payinfo{background:var(--card);border-radius:12px;padding:12px 14px;margin-top:10px;font-size:15px}
+.sumrow{display:flex;justify-content:space-between;color:var(--soft);margin-top:6px}
 @media(max-width:820px){.builder{grid-template-columns:minmax(0,1fr)}.sum{position:static}}
 </style>
 </head>
@@ -33,104 +35,114 @@ footer{border-top:1px solid var(--line)}footer .wrap{display:flex;flex-wrap:wrap
 <nav><div class="wrap">
 <a class="logo" href="#top" id="logo">Crunchi</a>
 <div class="links" id="navLinks"></div>
-<button class="btn ghost small" id="acctBtn" type="button">Log in</button>
-<a class="btn small" href="#order">Order <span class="count" id="navCount">0</span></a>
+<button class="btn ghost small" id="langBtn" type="button" lang="ar">عربي</button>
+<button class="btn ghost small" id="acctBtn" type="button" data-i18n="login">Log in</button>
+<a class="btn small" href="#order"><span data-i18n="order">Order</span> <span class="count" id="navCount">0</span></a>
 </div></nav>
 
-<section class="band" id="offers" hidden><div class="wrap"><h2>Offers</h2><div class="grid" id="offerGrid"></div></div></section>
+<section class="band" id="offers" hidden><div class="wrap"><h2 data-i18n="offers">Offers</h2><div class="grid" id="offerGrid"></div></div></section>
 
 <section class="band" id="build" hidden><div class="wrap">
 <h1 id="bTitle">Build your sweet</h1>
-<p class="sub">Pick a base, pick a flavor, top it up. The price updates as you go.</p>
+<p class="sub" data-i18n="buildSub"></p>
 <div class="builder">
 <div>
-<div class="step"><h3><span class="n">1</span>Pick your base</h3><div class="chips" id="bases"></div></div>
-<div class="step"><h3><span class="n">2</span>Pick your flavor</h3><div id="flavors"></div></div>
-<div class="step"><h3><span class="n">3</span>Top it up <span style="color:var(--mute);font-weight:500">(optional)</span></h3><div class="chips" id="tops"></div></div>
+<div class="step"><h3><span class="n">1</span><span data-i18n="step1"></span></h3><div class="chips" id="bases"></div></div>
+<div class="step"><h3><span class="n">2</span><span data-i18n="step2"></span></h3><div id="flavors"></div></div>
+<div class="step"><h3><span class="n">3</span><span data-i18n="step3"></span> <span style="color:var(--mute);font-weight:500" data-i18n="optional"></span></h3><div class="chips" id="tops"></div></div>
 </div>
 <aside class="sum" aria-live="polite">
-<div style="font-weight:700;font-size:14px">Your creation</div>
+<div style="font-weight:700;font-size:14px" data-i18n="creation"></div>
 <div class="price" id="bPrice">$0.00</div><ul id="bList"></ul>
-<button class="btn" id="bAdd" type="button">Add to order</button>
+<button class="btn" id="bAdd" type="button" data-i18n="addToOrder"></button>
 </aside>
 </div>
 </div></section>
 
-<div id="sections"><div class="band"><div class="wrap empty">Loading the menu…</div></div></div>
+<div id="sections"><div class="band"><div class="wrap empty" data-i18n="loadingMenu"></div></div></div>
 
 <section class="band alt" id="order"><div class="wrap">
-<h2>Your order</h2>
+<h2 data-i18n="yourOrder"></h2>
 <div class="two">
-<div><div id="lines"></div><div class="total"><span>Total</span><span id="total">$0.00</span></div><p class="note" id="pointsHint"></p></div>
-<form id="form">
-<label>How do you want it?</label>
-<div class="chips"><button type="button" class="chip" data-mode="Pickup" aria-pressed="true">Pickup</button><button type="button" class="chip" data-mode="Delivery" aria-pressed="false">Delivery</button></div>
-<div id="addrBox" hidden><label for="addr">Delivery address</label><input id="addr" autocomplete="street-address" placeholder="Area, street, building, floor"></div>
-<label for="notes">Notes</label><textarea id="notes" rows="2" placeholder="Less sugar, extra napkins…"></textarea>
-<button class="btn" type="submit" id="placeBtn" style="margin-top:16px;width:100%">Place order</button>
-<p class="note" id="orderNote">Browsing is free. To place an order, log in or register once with your phone number.</p>
+<div><div id="lines"></div>
+<div class="sumrow" id="subRow" hidden><span data-i18n="subtotal"></span><span id="subtotal"></span></div>
+<div class="sumrow" id="feeRow" hidden><span data-i18n="deliveryFee"></span><span id="fee"></span></div>
+<div class="total"><span data-i18n="total"></span><span id="total">$0.00</span></div><p class="note" id="pointsHint"></p></div>
+<form id="form" novalidate>
+<label data-i18n="howWant"></label>
+<div class="chips" id="modes"></div>
+<div id="addrBox" hidden>
+<label for="area" data-i18n="area"></label><select id="area"></select>
+<label for="addr" data-i18n="address"></label><input id="addr" autocomplete="street-address" data-i18n-ph="addrPh">
+<p class="note" id="minNote" hidden></p>
+</div>
+<div id="payBox"><label data-i18n="payment"></label><div class="chips" id="pays"></div><div class="payinfo" id="whishInfo" hidden></div></div>
+<label for="notes" data-i18n="notes"></label><textarea id="notes" rows="2" data-i18n-ph="notesPh"></textarea>
+<button class="btn" type="submit" id="placeBtn" style="margin-top:16px;width:100%"></button>
+<p class="note" id="orderNote" data-i18n="orderNote"></p>
 </form>
 </div>
 </div></section>
 
 <section class="band" id="community" hidden><div class="wrap">
-<h2 id="cTitle">Crunchi Community</h2><p class="sub" id="cIntro"></p>
-<div class="two">
-<div id="feed"><div class="empty">Loading posts…</div></div>
-<aside id="composer"></aside>
-</div>
+<h2 id="cTitle"></h2><p class="sub" id="cIntro"></p>
+<div class="two"><div id="feed"></div><aside id="composer"></aside></div>
 </div></section>
 
 <section class="band alt" id="account" hidden><div class="wrap">
-<div class="row" style="align-items:center"><h2>My Crunchi</h2><button class="btn ghost small" id="logout" type="button">Log out</button></div>
+<div class="row" style="align-items:center"><h2 data-i18n="myCrunchi"></h2><button class="btn ghost small" id="logout" type="button" data-i18n="logout"></button></div>
+<div id="reviewBox"></div>
 <div class="two">
 <div>
 <div class="member">
-<div><div style="font-weight:700" id="mName"></div><div class="id" id="mId"></div><div style="font-weight:700;margin-top:6px"><span id="mPts">0</span> points</div><div class="bar"><i id="mBar" style="width:0%"></i></div><div style="font-size:14px;margin-top:6px" id="mNext"></div></div>
+<div><div style="font-weight:700" id="mName"></div><div class="id" id="mId" dir="ltr"></div><div style="font-weight:700;margin-top:6px"><span id="mPts">0</span> <span data-i18n="points"></span></div><div class="bar"><i id="mBar" style="width:0%"></i></div><div style="font-size:14px;margin-top:6px" id="mNext"></div></div>
 <div class="qr" id="mQr" role="img" aria-label="Member QR code"></div>
 </div>
-<p class="note">Show this card at the counter to collect or use points.</p>
+<p class="note" data-i18n="showCard"></p>
 <div id="bday"></div>
-<h3 style="margin:24px 0 6px">Rewards</h3><div id="rewards"></div>
-<details style="margin-top:22px"><summary style="cursor:pointer;font-weight:700;min-height:44px;display:flex;align-items:center">Change password</summary>
-<label for="pwOld">Current password</label><input id="pwOld" type="password" autocomplete="current-password">
-<label for="pwNew">New password</label><input id="pwNew" type="password" autocomplete="new-password" minlength="6">
-<button class="btn small" id="pwSave" type="button" style="margin-top:10px">Save new password</button></details>
+<div id="inviteBox"></div>
+<h3 style="margin:24px 0 6px" data-i18n="rewards"></h3><div id="rewards"></div>
+<details style="margin-top:22px"><summary style="cursor:pointer;font-weight:700;min-height:44px;display:flex;align-items:center" data-i18n="changePw"></summary>
+<label for="pwOld" data-i18n="curPw"></label><input id="pwOld" type="password" autocomplete="current-password">
+<label for="pwNew" data-i18n="newPw"></label><input id="pwNew" type="password" autocomplete="new-password" minlength="6">
+<button class="btn small" id="pwSave" type="button" style="margin-top:10px" data-i18n="savePw"></button></details>
 </div>
-<div><h3 style="margin:0 0 6px">My orders</h3><div id="history"><div class="empty">No orders yet.</div></div></div>
+<div><h3 style="margin:0 0 6px" data-i18n="myOrders"></h3><div id="history"></div></div>
 </div>
 </div></section>
 
 <footer class="band"><div class="wrap" id="foot"></div></footer>
 
 <div class="sheet" id="login" role="dialog" aria-modal="true" aria-labelledby="loginTitle"><div class="box">
-<div class="row" style="align-items:center"><h3 class="big" id="loginTitle" style="font-size:26px">Welcome</h3><button class="btn ghost small" type="button" data-close aria-label="Close">✕</button></div>
-<div class="chips" style="margin:12px 0 4px"><button type="button" class="chip" data-auth="login" aria-pressed="true">Log in</button><button type="button" class="chip" data-auth="register" aria-pressed="false">Register</button></div>
-<form id="fLogin" autocomplete="on">
-<label for="lPhone">Phone number</label><input id="lPhone" type="tel" inputmode="tel" autocomplete="username" placeholder="70 123 456" required>
-<label for="lPw">Password</label><input id="lPw" type="password" autocomplete="current-password" required>
-<label class="check"><input type="checkbox" id="lShow"> Show password</label>
-<button class="btn" type="submit" style="width:100%;margin-top:6px">Log in</button>
-<p class="note">Forgot your password? <a id="forgot" style="color:var(--gold)" href="#">Message us on WhatsApp</a> and we'll reset it.</p>
+<div class="row" style="align-items:center"><h3 class="big" id="loginTitle" style="font-size:26px" data-i18n="welcome"></h3><button class="btn ghost small" type="button" data-close aria-label="Close">✕</button></div>
+<div class="chips" style="margin:12px 0 4px"><button type="button" class="chip" data-auth="login" aria-pressed="true" data-i18n="login"></button><button type="button" class="chip" data-auth="register" aria-pressed="false" data-i18n="register"></button></div>
+<form id="fLogin" autocomplete="on" novalidate>
+<label for="lPhone" data-i18n="phone"></label><input id="lPhone" type="tel" inputmode="tel" autocomplete="username" placeholder="70 123 456" dir="ltr">
+<label for="lPw" data-i18n="password"></label><input id="lPw" type="password" autocomplete="current-password" dir="ltr">
+<label class="check"><input type="checkbox" id="lShow"> <span data-i18n="showPw"></span></label>
+<button class="btn" type="submit" style="width:100%;margin-top:6px" data-i18n="login"></button>
+<p class="note"><span data-i18n="forgot"></span> <a id="forgot" style="color:var(--gold)" href="#" data-i18n="forgotWa"></a> <span data-i18n="forgotEnd"></span></p>
 </form>
-<form id="fReg" hidden autocomplete="on">
-<label for="rName">Your name</label><input id="rName" autocomplete="name" maxlength="60" required>
-<label for="rPhone">Phone number <span style="color:var(--mute);font-weight:500">(this is your username)</span></label><input id="rPhone" type="tel" inputmode="tel" autocomplete="username" placeholder="70 123 456" required>
-<label for="rPw">Choose a password <span style="color:var(--mute);font-weight:500">(at least 6 characters)</span></label><input id="rPw" type="password" autocomplete="new-password" minlength="6" required>
-<label for="rBday">Birthday <span style="color:var(--mute);font-weight:500">(optional, for a birthday treat; set once)</span></label><input id="rBday" type="date">
-<label class="check" style="align-items:flex-start"><input type="checkbox" id="rTerms" required> <span>I agree to the <a href="#" id="termsLink" style="color:var(--gold)">terms and privacy note</a></span></label>
+<form id="fReg" hidden autocomplete="on" novalidate>
+<label for="rName" data-i18n="yourName"></label><input id="rName" autocomplete="name" maxlength="60">
+<label for="rPhone"><span data-i18n="phone"></span> <span style="color:var(--mute);font-weight:500" data-i18n="phoneUser"></span></label><input id="rPhone" type="tel" inputmode="tel" autocomplete="username" placeholder="70 123 456" dir="ltr">
+<label for="rPw"><span data-i18n="choosePw"></span> <span style="color:var(--mute);font-weight:500" data-i18n="min6"></span></label><input id="rPw" type="password" autocomplete="new-password" dir="ltr">
+<label for="rBday"><span data-i18n="birthday"></span> <span style="color:var(--mute);font-weight:500" data-i18n="bdayHint"></span></label><input id="rBday" type="date">
+<div id="refBox"><label for="rRef" data-i18n="referredBy"></label><input id="rRef" placeholder="CR-00001" dir="ltr" autocapitalize="characters"></div>
+<label class="check" style="align-items:flex-start"><input type="checkbox" id="rTerms"> <span><span data-i18n="agree"></span> <a href="#" id="termsLink" style="color:var(--gold)" data-i18n="terms"></a></span></label>
 <p class="note" id="termsText" hidden></p>
-<button class="btn" type="submit" style="width:100%;margin-top:6px">Create my account</button>
+<button class="btn" type="submit" style="width:100%;margin-top:6px" data-i18n="createAcct"></button>
 </form>
 <p class="note" id="loginErr" style="color:var(--bad)" role="alert"></p>
 </div></div>
 
 <div class="sheet" id="sent" role="dialog" aria-modal="true" aria-labelledby="sentTitle"><div class="box" style="text-align:center">
-<h3 class="big" id="sentTitle" style="font-size:28px">Order received!</h3>
+<h3 class="big" id="sentTitle" style="font-size:28px" data-i18n="received"></h3>
 <p class="sub" id="sentText"></p>
-<a class="btn" id="sentWa" href="#" target="_blank" rel="noopener" style="width:100%;margin-top:16px">Send to Crunchi on WhatsApp</a>
-<p class="note">This sends your order details to our WhatsApp so we can confirm quickly.</p>
-<button class="btn ghost small" type="button" data-close style="margin-top:8px">Done</button>
+<div class="payinfo" id="sentPay" hidden style="text-align:start"></div>
+<a class="btn" id="sentWa" href="#" target="_blank" rel="noopener" style="width:100%;margin-top:16px" data-i18n="sendWa"></a>
+<p class="note" data-i18n="sendWaNote"></p>
+<button class="btn ghost small" type="button" data-close style="margin-top:8px" data-i18n="done"></button>
 </div></div>
 
 <div class="toast" id="toast" role="status"></div>

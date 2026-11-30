@@ -39,3 +39,19 @@ if (DEMO && !document.getElementById('demoBar')) {
   d.innerHTML = 'Demo mode: everything is saved on this device only. ' + (onAdmin ? '<a href="index.html" style="color:#3A2A00">Open the customer app</a>' : '<a href="admin.html" style="color:#3A2A00">Open the admin panel</a>');
   document.body.prepend(d);
 }
+
+// Opening hours (Beirut time). schedule.days[0..6] = Sunday..Saturday, times "HH:MM"; a close time at or before the open time means after midnight.
+const mins = s => { const [h, m] = String(s || '0:0').split(':').map(Number); return (h || 0) * 60 + (m || 0); };
+export const fmtTime = (s, ar) => { const v = mins(s) % 1440, h = Math.floor(v / 60), m = v % 60; return `${h % 12 || 12}:${String(m).padStart(2, '0')} ${h < 12 ? (ar ? 'ص' : 'AM') : (ar ? 'م' : 'PM')}`; };
+export function openState(site) {
+  if (site.open === false) return { open: false, paused: true };
+  const sc = site.schedule; if (!sc || !sc.auto || !Array.isArray(sc.days)) return { open: true };
+  const now = new Date(new Date().toLocaleString('en-US', { timeZone: 'Asia/Beirut' }));
+  const cur = now.getHours() * 60 + now.getMinutes(), dow = now.getDay();
+  const win = d => { const s = mins(d.open); let e = mins(d.close); if (e <= s) e += 1440; return [s, e]; };
+  const today = sc.days[dow], prev = sc.days[(dow + 6) % 7];
+  if (today && !today.closed) { const [s, e] = win(today); if (cur >= s && cur < e) return { open: true, until: today.close }; }
+  if (prev && !prev.closed) { const [, e] = win(prev); if (e > 1440 && cur < e - 1440) return { open: true, until: prev.close }; }
+  for (let k = 0; k < 8; k++) { const d = sc.days[(dow + k) % 7]; if (d && !d.closed && (k > 0 || mins(d.open) > cur)) return { open: false, nextDay: k, nextDow: (dow + k) % 7, at: d.open }; }
+  return { open: false };
+}

@@ -11,6 +11,15 @@ Customer app + admin panel + community wall for Crunchi (Beverages & Sweets).
 - After ordering, the order is saved and the customer taps **Send to Crunchi on WhatsApp**: the full order (number, member ID, items, total, address) arrives in your WhatsApp.
 - Customers can change their password. If they forget it, they message you on WhatsApp and you set a new one in admin.
 
+**New in this version**
+- **Arabic:** the عربي/English button switches the whole app, right to left. Names use `English / عربي`; longer texts have an Arabic box in admin.
+- **Payment:** Cash and/or **Whish Money**. Whish shows your number, name and instructions; the customer can add their transaction number. Admin marks orders paid.
+- **Delivery & pricing:** delivery areas with a fee each, and a minimum order. The total includes delivery, and points are earned on items only.
+- **Opening hours:** a weekly schedule in Beirut time. The app closes for orders automatically and says when it reopens, and the "Taking orders" switch pauses ordering anytime.
+- **Referrals:** each member shares their member ID or invite link. When the friend's first order is completed, both get points (amounts set in admin).
+- **Post of the month:** award a community post, which pins it with a badge and gives the author points.
+- **Review requests:** after an order is completed, the customer is asked to rate it (1–5 stars + comment) and can share it on the wall. Admin › Community › Order reviews shows all ratings and the average.
+
 **Admin (`admin.html`)**: log in with your app phone and password.
 - **Orders:** live list with a sound alert; preparing → ready → **Complete + points**; one-tap "your order is ready" WhatsApp message.
 - **Menu:** items, prices, sizes, flavors, photos, sections, build-your-own, hide or show items.

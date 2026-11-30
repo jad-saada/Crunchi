@@ -24,13 +24,13 @@ const nice = e => {
 };
 
 // Register once: creates the login, then the customer profile (the server adds the member ID).
-export async function register({ phone, password, name, birthday }) {
+export async function register({ phone, password, name, birthday, referredBy = '' }) {
   const p = normPhone(phone);
   let cred;
   try { cred = await createUserWithEmailAndPassword(auth, phoneEmail(p), password); } catch (e) { throw nice(e); }
   await fs.setDoc(fs.doc(db, 'customers', cred.user.uid), {
     phone: p, name, birthday: birthday || '', points: 0, birthdayUsedYear: 0, memberId: '',
-    termsAccepted: true, createdAt: fs.serverTimestamp()
+    termsAccepted: true, referredBy: String(referredBy).slice(0, 12), referralDone: false, createdAt: fs.serverTimestamp()
   });
 }
 export async function login(phone, password) {
