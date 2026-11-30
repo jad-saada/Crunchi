@@ -1,5 +1,6 @@
 // Default Crunchi content: used by the demo and by "Load default menu" in the admin panel.
 // Names can carry Arabic after " / ", e.g. "Crepe / كريب". Longer texts have a separate …Ar field.
+const PH = k => 'https://lzedaryvcgqbivzwyese.supabase.co/storage/v1/object/public/media/catalog/' + k + '.jpg';
 export const DEFAULT_SITE = {
   shopName: 'Crunchi', tagline: 'Beverages & Sweets', taglineAr: 'مشروبات وحلويات', address: 'Deir Qanoun El Nahr', addressAr: 'دير قانون النهر',
   whatsapp: '+96170628318', instagram: 'crunchi.lb', open: true, announcement: '', announcementAr: '',
@@ -26,7 +27,7 @@ export const DEFAULT_SITE = {
 };
 export const DEFAULT_BUILDER = {
   enabled: true, title: 'Build your sweet / اصنع حلوتك',
-  bases: [{ name: 'Crepe / كريب', price: 5 }, { name: 'Brownie / براوني', price: 5.5 }, { name: 'Waffle / وافل', price: 7 }, { name: 'Mini Pancakes / ميني بانكيك', price: 7 }],
+  bases: [{ name: 'Crepe / كريب', photo: PH('crepe'), price: 5 }, { name: 'Brownie / براوني', photo: PH('brownie'), price: 5.5 }, { name: 'Waffle / وافل', photo: PH('waffle'), price: 7 }, { name: 'Mini Pancakes / ميني بانكيك', photo: PH('pancakes'), price: 7 }],
   tiers: [
     { name: 'Classic / كلاسيك', fee: 0, flavors: ['Nutella / نوتيلا', 'Strawberry / فراولة', 'Oreo / أوريو', 'White Chocolate / شوكولا بيضاء', 'Dark Chocolate / شوكولا داكنة', 'Caramello / كاراميلو'] },
     { name: 'Premium / بريميوم', fee: 1, flavors: ['Lotus / لوتس', 'Kinder / كيندر', 'Kinder Bueno / كيندر بوينو', 'Milka / ميلكا', 'Cheesecake / تشيز كيك', 'KitKat / كيت كات', 'Twix / تويكس', 'Snickers / سنيكرز', 'Mars / مارس'] },
@@ -37,6 +38,7 @@ export const DEFAULT_BUILDER = {
 const S3 = (a, b, c) => [{ label: 'S', price: a }, { label: 'M', price: b }, { label: 'L', price: c }];
 const SHAKE = [{ label: 'S', price: 4 }, { label: 'M', price: 4.5 }, { label: 'L', price: 5.5 }, { label: 'XL', price: 7 }];
 const FL = { choc: 'Chocolate / شوكولا', straw: 'Strawberry / فراولة', mango: 'Mango / مانجو', cheese: 'Cheesecake / تشيز كيك', berries: 'Mixed Berries / توت مشكّل', pist: 'Pistachio / فستق', caramel: 'Caramel / كراميل' };
+const ITEM_PHOTOS = ['sushi-crepe','crepe','crepe','sushi-crepe','cookies','mini-cakes','mini-cakes','brownie-swirl','icecream-cup','milkshake','frappe','espresso','americano','flat-white','cappuccino','nescafe','latte','mocha','hot-chocolate','smoothie','juice','mojito'];
 export const DEFAULT_ITEMS = [
   ['signatures', 'Sushi Crepe / سوشي كريب', 7.5], ['signatures', 'Fettuccine Pistachio / فيتوتشيني فستق', 7.5], ['signatures', 'Fettuccine Kinder / فيتوتشيني كيندر', 7],
   ['signatures', 'Triple Choice Crepe / كريب تريبل تشويس', 6.5], ['signatures', 'Cookies with Belgian / كوكيز مع شوكولا بلجيكية', 8],
@@ -51,10 +53,10 @@ export const DEFAULT_ITEMS = [
   ['drinks', 'Smoothie / سموذي', 4, S3(4, 4.5, 5), [FL.mango, 'Mango & Passion / مانجو وباشن', 'Passion / باشن فروت', FL.straw, FL.berries, 'Minted Lemonade / ليموناضة بالنعناع']],
   ['drinks', 'Fresh Juice / عصير طازج', 3.5, S3(3.5, 4, 5), ['Guava / جوافة', FL.mango, FL.straw]],
   ['drinks', 'Mojito / موهيتو', 5, [{ label: '7Up', price: 5 }, { label: 'Perrier', price: 5 }, { label: 'Red Bull', price: 6 }], ['Classic / كلاسيك', 'Minted / بالنعناع', 'Berries / توت', 'Grenadine / غرينادين', 'Blue Hawaii / بلو هاواي', 'Coffee / قهوة']]
-].map(([section, name, price, sizes, flavors], i) => ({ section, name, price, sizes: sizes || [], flavors: flavors || [], desc: '', descAr: '', photo: '', active: true, sort: i }));
+].map(([section, name, price, sizes, flavors], i) => ({ section, name, price, sizes: sizes || [], flavors: flavors || [], desc: '', descAr: '', photo: PH(ITEM_PHOTOS[i] || 'crepe'), active: true, sort: i }));
 export const DEFAULT_OFFERS = [
   { title: 'Sweet Duo / الثنائي الحلو', desc: 'Any crepe + M milkshake', descAr: 'أي كريب + ميلك شيك وسط', price: 9 },
   { title: 'Coffee Break / استراحة قهوة', desc: 'M coffee + mini cake', descAr: 'قهوة وسط + ميني كيك', price: 7 },
   { title: 'Joyful Bites Box / علبة جويفول بايتس', desc: 'Made for sharing', descAr: 'للمشاركة', price: 15 },
   { title: 'Box + 2 Shakes / العلبة + ٢ ميلك شيك', desc: 'Joyful Bites Box + 2 M milkshakes', descAr: 'علبة جويفول بايتس + ٢ ميلك شيك وسط', price: 22 }
-].map((o, i) => ({ ...o, photo: '', active: true, start: '', end: '', sort: i }));
+].map((o, i) => ({ ...o, photo: PH(['choc-shake-cookies', 'cappuccino-2', 'mini-cakes', 'strawberry-shake'][i]), active: true, start: '', end: '', sort: i }));

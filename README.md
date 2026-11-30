@@ -46,6 +46,9 @@ Members log in with their **phone + password**; email is an optional extra. In M
 3. Supabase › Edge Functions › Secrets: add `RESEND_API_KEY` (the key) and `EMAIL_FROM` (e.g. `Crunchi <hello@crunchi-lb.com>`).
 4. Admin › Settings › Loyalty › tick "Ask members to verify their email" › Save.
 
+## Photos
+Menu, combo and builder photos are free stock photos from **Pexels** (free for commercial use, no credit required; not allowed as part of a logo or trademark). They're copied into the Supabase `media` bucket under `catalog/`, so the app doesn't depend on Pexels. Replace any of them with your own product photos in Admin › Menu / Offers (Photo › upload).
+
 ## Hosting (Vercel)
 vercel.com › Add New › Project › import `jad-saada/Crunchi` › Deploy. `vercel.json` serves `public/`; every push redeploys.
 

@@ -3,7 +3,7 @@
 import { DEFAULT_SITE, DEFAULT_BUILDER, DEFAULT_ITEMS, DEFAULT_OFFERS } from './defaults.js';
 import { normPhone, shrinkImage } from './util.js';
 
-const KEY = 'crunchiDemoDB3', UKEY = 'crunchiDemoUser3';
+const KEY = 'crunchiDemoDB4', UKEY = 'crunchiDemoUser3';
 let store;
 const load = () => { try { store = JSON.parse(localStorage.getItem(KEY)); } catch (e) { store = null; } };
 const persist = () => { try { localStorage.setItem(KEY, JSON.stringify(store)); } catch (e) { console.warn('Demo storage is full'); } };

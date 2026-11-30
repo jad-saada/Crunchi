@@ -61,11 +61,12 @@ function renderBuilder() {
   if (b.base >= builder.bases.length) b.base = 0;
   const allFl = (builder.tiers || []).flatMap(x => x.flavors);
   if (!allFl.includes(b.flavor)) { b.flavor = allFl[0] || ''; b.fee = (builder.tiers || [])[0]?.fee || 0; }
-  $('#bases').innerHTML = builder.bases.map((x, i) => `<button type="button" class="chip" data-base="${i}" aria-pressed="${b.base === i}">${esc(tx(x.name))} <small>${money(x.price)}</small></button>`).join('');
+  $('#bases').innerHTML = builder.bases.map((x, i) => `<button type="button" class="chip" data-base="${i}" aria-pressed="${b.base === i}">${x.photo ? `<img class="bthumb" src="${esc(x.photo)}" alt="">` : ''}${esc(tx(x.name))} <small>${money(x.price)}</small></button>`).join('');
   $('#flavors').innerHTML = (builder.tiers || []).map(x => `<div class="tier">${esc(tx(x.name))} · ${x.fee ? '+' + money(x.fee) : t('included')}</div><div class="chips">${x.flavors.map(f => `<button type="button" class="chip" data-flavor="${esc(f)}" data-fee="${x.fee}" aria-pressed="${b.flavor === f}">${esc(tx(f))}</button>`).join('')}</div>`).join('');
   $('#tops').innerHTML = (builder.toppings || []).map((x, i) => `<button type="button" class="chip" data-top="${i}" aria-pressed="${b.tops.has(i)}">${esc(tx(x.name))} <small>+${money(x.price)}</small></button>`).join('');
   const base = builder.bases[b.base]; const tops = [...b.tops].map(i => builder.toppings[i]).filter(Boolean);
   const total = base.price + b.fee + tops.reduce((s, x) => s + x.price, 0);
+  $('#bPhoto').innerHTML = base.photo ? `<img src="${esc(base.photo)}" alt="${esc(tx(base.name))}">` : '';
   $('#bPrice').textContent = money(total);
   $('#bList').innerHTML = [[base.name, base.price], [b.flavor, b.fee], ...tops.map(x => [x.name, x.price])].map(x => `<li><span>${esc(tx(x[0]))}</span><span>${x[1] ? money(x[1]) : t('incl')}</span></li>`).join('');
   return { ...line(`${en(base.name)} · ${en(b.flavor)} / ${ar(base.name)} · ${ar(b.flavor)}`, tops.map(x => x.name)), price: total };
