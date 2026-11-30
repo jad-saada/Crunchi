@@ -48,6 +48,9 @@ const D = {
   noPosts: ['No posts yet. Be the first to share!', 'لا منشورات بعد. كن أول من يشارك!'], offerEnded: ['This offer has ended', 'انتهى هذا العرض'], postOfMonth: ['Post of the month', 'منشور الشهر'],
   ago_now: ['just now', 'الآن'], ago_m: ['{n} min ago', 'منذ {n} د'], ago_h: ['{n} h ago', 'منذ {n} س'], ago_d: ['{n} d ago', 'منذ {n} يوم'],
   st_new: ['Received', 'تم الاستلام'], st_preparing: ['Preparing', 'قيد التحضير'], st_ready: ['Ready', 'جاهز'], st_completed: ['Completed', 'مكتمل'], st_cancelled: ['Cancelled', 'ملغى'],
+  emTitle: ['Add your email · +{n} points', 'أضف بريدك الإلكتروني · +{n} نقطة'], emTxt: ['Verify your email to get {n} bonus points and hear about new offers first.', 'أكّد بريدك الإلكتروني لتحصل على {n} نقطة هدية وتكون أول من يعرف بالعروض الجديدة.'],
+  emLabel: ['Email address', 'البريد الإلكتروني'], emSend: ['Send code', 'أرسل الرمز'], emCode: ['Code from the email', 'الرمز من البريد'], emConfirm: ['Confirm', 'تأكيد'],
+  emSent: ['Code sent. Check your inbox (and spam).', 'تم إرسال الرمز. تفقّد بريدك (والرسائل غير المرغوبة).'], emDone: ['Email verified! +{n} points', 'تم تأكيد البريد! +{n} نقطة'], emVerified: ['Email verified: {e}', 'البريد مؤكَّد: {e}'], emChange: ['Change email', 'تغيير البريد'],
   openDaily: ['Hours', 'الدوام'], callUs: ['WhatsApp / call', 'واتساب / اتصال'], days: [['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'], ['الأحد', 'الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت']]
 };
 export let lang = 'en';

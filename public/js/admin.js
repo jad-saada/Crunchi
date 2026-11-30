@@ -195,12 +195,12 @@ async function renderCustomers() {
   const bdays = customers.filter(c => c.birthday === todayMMDD());
   V(`<h2>Customers</h2><p class="sub">${customers.length} members${bdays.length ? ` · Birthdays today: ${bdays.map(c => esc(c.name || c.memberId)).join(', ')}` : ''}</p>
   <div class="acts" style="margin-top:12px"><input id="cSearch" placeholder="Search member ID, phone or name" value="${esc(search)}" style="flex:1;min-width:220px"><button class="btn small" id="scan" type="button">Scan member card</button><button class="btn ghost small" id="csv" type="button">Export CSV</button><button class="btn ghost small" id="reload" type="button">Refresh</button></div>
-  <div class="scroll" style="margin-top:12px"><table><thead><tr><th>Member</th><th>Name</th><th>Phone</th><th>Birthday</th><th class="num">Points</th></tr></thead><tbody>
-  ${list.map(c => `<tr data-c="${esc(c.uid)}" style="cursor:pointer"><td><b>${esc(c.memberId)}</b>${c.phoneVerified ? ' <span class="pill ready" title="Confirmed by a completed WhatsApp order">✓ Verified</span>' : ''}</td><td>${esc(c.name || '—')}</td><td>${esc(c.phone)}</td><td>${esc(c.birthday || '—')}</td><td class="num">${c.points || 0}</td></tr>`).join('') || '<tr><td colspan="5" class="empty">No match.</td></tr>'}</tbody></table></div>`);
+  <div class="scroll" style="margin-top:12px"><table><thead><tr><th>Member</th><th>Name</th><th>Phone</th><th>Email</th><th>Birthday</th><th class="num">Points</th></tr></thead><tbody>
+  ${list.map(c => `<tr data-c="${esc(c.uid)}" style="cursor:pointer"><td><b>${esc(c.memberId)}</b>${c.phoneVerified ? ' <span class="pill ready" title="Confirmed by a completed WhatsApp order">✓ Verified</span>' : ''}</td><td>${esc(c.name || '—')}</td><td>${esc(c.phone)}</td><td>${c.email ? esc(c.email) + (c.emailVerified ? ' ✓' : '') : '—'}</td><td>${esc(c.birthday || '—')}</td><td class="num">${c.points || 0}</td></tr>`).join('') || '<tr><td colspan="6" class="empty">No match.</td></tr>'}</tbody></table></div>`);
   $('#cSearch').oninput = e => { search = e.target.value; const pos = e.target.selectionStart; renderCustomers().then(() => { const s = $('#cSearch'); s.focus(); s.setSelectionRange(pos, pos); }); };
   $('#reload').onclick = async () => { custLoaded = false; renderCustomers(); };
   $('#scan').onclick = scanCard;
-  $('#csv').onclick = () => { const rows = [['memberId', 'name', 'phone', 'birthday', 'points'], ...customers.map(c => [c.memberId, c.name, c.phone, c.birthday, c.points || 0])]; const csv = rows.map(r => r.map(v => `"${String(v ?? '').replace(/"/g, '""')}"`).join(',')).join('\n'); const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' })); a.download = 'crunchi-customers.csv'; a.click(); };
+  $('#csv').onclick = () => { const rows = [['memberId', 'name', 'phone', 'email', 'emailVerified', 'birthday', 'points'], ...customers.map(c => [c.memberId, c.name, c.phone, c.email || '', c.emailVerified ? 'yes' : '', c.birthday, c.points || 0])]; const csv = rows.map(r => r.map(v => `"${String(v ?? '').replace(/"/g, '""')}"`).join(',')).join('\n'); const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' })); a.download = 'crunchi-customers.csv'; a.click(); };
   document.querySelectorAll('[data-c]').forEach(r => r.onclick = () => customerSheet(r.dataset.c));
 }
 let scanner = null;
@@ -267,6 +267,8 @@ function settings() {
     <label class="check"><input type="checkbox" id="rOn" ${rf.enabled ? 'checked' : ''}> Referrals: members invite friends with their member ID</label>
     <div class="two" style="margin:0;gap:12px"><div><label for="rA">Points for the inviter</label><input id="rA" type="number" min="0" value="${rf.referrerPoints}"></div><div><label for="rB">Points for the new member</label><input id="rB" type="number" min="0" value="${rf.newPoints}"></div></div>
     <p class="note">Given once, when the new member's first order is completed.</p>
+    <label class="check"><input type="checkbox" id="emOn" ${s.emailVerifyEnabled ? 'checked' : ''}> Ask members to verify their email (needs email sending connected; see README)</label>
+    <label for="emPts">Bonus points for verifying email</label><input id="emPts" type="number" min="0" value="${s.emailBonusPoints ?? 10}">
     <label for="pom">Points for "Post of the month"</label><input id="pom" type="number" min="0" value="${s.postOfMonthPoints ?? 30}">
     <h3 style="margin:18px 0 0">Birthday offer</h3>${pair('sBt', 'Title', bo.title, bo.titleAr)}${pair('sBd', 'Details', bo.desc, bo.descAr, true)}`)}
   ${box('Community & registration', `<label class="check"><input type="checkbox" id="sCom" ${s.communityEnabled !== false ? 'checked' : ''}> Show the community wall</label>
@@ -287,7 +289,7 @@ function settings() {
       payments: { cash: $('#pCash').checked, whish: $('#pWhish').checked, whishNumber: val('pNum'), whishName: val('pName'), whishNote: val('pNote'), whishNoteAr: val('pNoteAr') },
       delivery: { enabled: $('#dOn').checked, minOrder: Number(val('dMin')) || 0, areas: parseLines(val('dAreas')).map(x => ({ name: x.name, fee: x.price })) },
       pointsPerDollar: Number(val('sRate')) || 0, rewards: parseLines(val('sRw')).map(x => ({ label: x.name, points: x.price })),
-      referral: { enabled: $('#rOn').checked, referrerPoints: Number(val('rA')) || 0, newPoints: Number(val('rB')) || 0 }, postOfMonthPoints: Number(val('pom')) || 0,
+      referral: { enabled: $('#rOn').checked, referrerPoints: Number(val('rA')) || 0, newPoints: Number(val('rB')) || 0 }, postOfMonthPoints: Number(val('pom')) || 0, emailVerifyEnabled: $('#emOn').checked, emailBonusPoints: Number(val('emPts')) || 0,
       birthdayOffer: { title: val('sBt'), titleAr: val('sBtAr'), desc: val('sBd'), descAr: val('sBdAr') },
       communityEnabled: $('#sCom').checked, communityApproval: $('#sApprove').checked, communityTitle: val('sCt'), communityTitleAr: val('sCtAr'), communityIntro: val('sCi'), communityIntroAr: val('sCiAr'), terms: val('sTerms'), termsAr: val('sTermsAr')
     }, { merge: true });

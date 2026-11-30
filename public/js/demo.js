@@ -118,4 +118,21 @@ export async function adminSetPassword(uid, password) {
   if (String(password).length < 6) throw new Error('Password must be at least 6 characters.');
   store.users[p].pw = await hash(password); persist();
 }
+let emailPending = null;
+export async function emailVerify(action, payload = {}) {
+  load(); const me = curUser(); if (!me) throw new Error('Please log in again.');
+  const c = col('customers')[me.uid]; const site = col('settings').site || {};
+  if (!site.emailVerifyEnabled) throw new Error("Email verification isn't switched on yet.");
+  if (action === 'send') {
+    const email = String(payload.email || '').trim().toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) throw new Error('Please enter a valid email address.');
+    emailPending = { email, code: String(Math.floor(100000 + Math.random() * 900000)) };
+    setTimeout(() => { const t = document.getElementById('toast'); if (t) { t.textContent = 'Demo email code: ' + emailPending.code; t.classList.add('on'); setTimeout(() => t.classList.remove('on'), 5000); } }, 50);
+    return { ok: true };
+  }
+  if (!emailPending || String(payload.code).trim() !== emailPending.code) throw new Error('Wrong code.');
+  const bonus = c.emailBonusGiven ? 0 : Number(site.emailBonusPoints) || 0;
+  Object.assign(c, { email: emailPending.email, emailVerified: true, emailBonusGiven: true, points: (Number(c.points) || 0) + bonus });
+  emailPending = null; commit(); return { ok: true, bonus };
+}
 export async function uploadPhoto(file) { return shrinkImage(file, 700, false); }

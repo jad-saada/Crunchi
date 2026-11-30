@@ -39,6 +39,13 @@ The app runs on the Supabase project **Crunchi** (`lzedaryvcgqbivzwyese`):
 
 Add `?demo` to the address (e.g. `index.html?demo`) to try the on-device demo without touching real data.
 
+## Optional email verification (+points)
+Members log in with their **phone + password**; email is an optional extra. In My Crunchi they can verify an email (6-digit code) and get bonus points once. Turn it on in Admin › Settings › Loyalty after connecting email sending:
+1. Get a domain (e.g. `crunchi-lb.com`) and create a free **Resend** account (3,000 emails/month, 100/day).
+2. In Resend, add the domain and put the DNS records it gives you at your domain provider. Wait for "Verified", then create an **API key**.
+3. Supabase › Edge Functions › Secrets: add `RESEND_API_KEY` (the key) and `EMAIL_FROM` (e.g. `Crunchi <hello@crunchi-lb.com>`).
+4. Admin › Settings › Loyalty › tick "Ask members to verify their email" › Save.
+
 ## Hosting (Vercel)
 vercel.com › Add New › Project › import `jad-saada/Crunchi` › Deploy. `vercel.json` serves `public/`; every push redeploys.
 

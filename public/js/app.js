@@ -1,4 +1,4 @@
-import { auth, db, fs, onAuthStateChanged, signOut, register, login, changePassword, uploadPhoto, $, money, esc, toast, errMsg, todayMMDD, offerLive, applyColors, shortId, openState, fmtTime } from './fb.js';
+import { auth, db, fs, onAuthStateChanged, signOut, register, login, changePassword, uploadPhoto, emailVerify, $, money, esc, toast, errMsg, todayMMDD, offerLive, applyColors, shortId, openState, fmtTime } from './fb.js';
 import { t, tx, en, L, lang, setLang, applyLang } from './i18n.js';
 const { doc, collection, onSnapshot, query, where, orderBy, limit, addDoc, setDoc, updateDoc, serverTimestamp, increment, arrayUnion, arrayRemove } = fs;
 
@@ -244,6 +244,7 @@ function renderAccount() {
     const msg = t('inviteMsg', { b: rf.newPoints, c: me.memberId, u: url });
     $('#inviteBox').innerHTML = `<div class="card" style="margin-top:16px"><b>${t('invite')}</b><div class="flav">${t('inviteTxt', { a: rf.referrerPoints, b: rf.newPoints })}</div><div class="id" style="font-size:22px;color:var(--gold)" dir="ltr">${esc(me.memberId)}</div><a class="btn small" href="https://wa.me/?text=${encodeURIComponent(msg)}" target="_blank" rel="noopener">${t('shareWa')}</a></div>`;
   } else $('#inviteBox').innerHTML = '';
+  renderEmail();
   if (window.QRCode && me.memberId && qrFor !== me.memberId) { qrFor = me.memberId; $('#mQr').innerHTML = ''; new window.QRCode($('#mQr'), { text: me.memberId, width: 120, height: 120 }); }
   renderReview();
 }
@@ -253,6 +254,26 @@ function renderHistory(list) {
   renderReview();
 }
 $('#history').addEventListener('click', e => { const r = e.target.closest('[data-re]'); if (!r) return; hist[+r.dataset.re].items.forEach(x => { for (let k = 0; k < x.q; k++) add({ name: x.name, nameAr: x.nameAr || x.name, detail: x.detail, detailAr: x.detailAr || x.detail, price: x.price }); }); location.hash = 'order'; });
+
+/* ---------- optional email verification ---------- */
+let emStep = 'email', emChanging = false;
+function renderEmail() {
+  const box = $('#emailBox'); if (!box || !me) return;
+  const n = Number(site.emailBonusPoints) || 0;
+  if (!site.emailVerifyEnabled) { box.innerHTML = ''; return; }
+  if (me.emailVerified && !emChanging) { box.innerHTML = `<p class="note">✓ ${esc(t('emVerified', { e: me.email }))} · <a href="#" id="emChange" style="color:var(--gold)">${t('emChange')}</a></p>`; return; }
+  if (box.dataset.step === emStep && box.innerHTML) return;
+  box.dataset.step = emStep;
+  box.innerHTML = `<div class="card" style="margin-top:16px"><b>${t('emTitle', { n })}</b><div class="flav">${t('emTxt', { n })}</div>
+  ${emStep === 'email' ? `<label for="emIn" style="margin:0">${t('emLabel')}</label><input id="emIn" type="email" autocomplete="email" dir="ltr" value="${esc(me.email || '')}"><button class="btn small" type="button" id="emSend">${t('emSend')}</button>`
+  : `<label for="emCodeIn" style="margin:0">${t('emCode')}</label><input id="emCodeIn" inputmode="numeric" autocomplete="one-time-code" maxlength="6" dir="ltr"><div class="acts"><button class="btn small" type="button" id="emOk">${t('emConfirm')}</button><button class="btn ghost small" type="button" id="emBack">${t('emChange')}</button></div>`}</div>`;
+}
+$('#account').addEventListener('click', async e => {
+  if (e.target.id === 'emChange') { e.preventDefault(); emChanging = true; emStep = 'email'; $('#emailBox').innerHTML = ''; renderEmail(); return; }
+  if (e.target.id === 'emBack') { emStep = 'email'; renderEmail(); return; }
+  if (e.target.id === 'emSend') { e.target.disabled = true; try { await emailVerify('send', { email: $('#emIn').value }); emStep = 'code'; renderEmail(); toast(t('emSent')); } catch (err) { toast(errMsg(err)); e.target.disabled = false; } return; }
+  if (e.target.id === 'emOk') { e.target.disabled = true; try { const r = await emailVerify('confirm', { code: $('#emCodeIn').value }); emChanging = false; emStep = 'email'; $('#emailBox').innerHTML = ''; toast(t('emDone', { n: (r && r.bonus) || 0 })); } catch (err) { toast(errMsg(err)); e.target.disabled = false; } }
+});
 
 /* ---------- review requests ---------- */
 let rv = 0; let skipped = []; try { skipped = JSON.parse(localStorage.getItem('crunchiSkipReview') || '[]'); } catch (e) {}
