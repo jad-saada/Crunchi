@@ -27,6 +27,7 @@
 footer{border-top:1px solid var(--line)}footer .wrap{display:flex;flex-wrap:wrap;gap:12px 32px;justify-content:space-between;color:var(--soft)}
 .payinfo{background:var(--card);border-radius:12px;padding:12px 14px;margin-top:10px;font-size:15px}
 .bthumb{width:30px;height:30px;border-radius:999px;object-fit:cover;margin-inline-start:-4px}
+.pinrow{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:8px;font-size:14px}.pinrow a{color:var(--gold)}
 .bphoto img{width:calc(100% + 48px);margin:-24px -24px 14px;aspect-ratio:4/3;object-fit:cover;border-radius:20px 20px 0 0;display:block}
 .sumrow{display:flex;justify-content:space-between;color:var(--soft);margin-top:6px}
 @media(max-width:820px){.builder{grid-template-columns:minmax(0,1fr)}.sum{position:static}}
@@ -75,8 +76,11 @@ footer{border-top:1px solid var(--line)}footer .wrap{display:flex;flex-wrap:wrap
 <label data-i18n="howWant"></label>
 <div class="chips" id="modes"></div>
 <div id="addrBox" hidden>
+<div id="savedBox" hidden><label data-i18n="deliverTo"></label><div class="chips" id="savedAddrs"></div></div>
 <label for="area" data-i18n="area"></label><select id="area"></select>
 <label for="addr" data-i18n="address"></label><input id="addr" autocomplete="street-address" data-i18n-ph="addrPh">
+<div class="pinrow" id="pinRow"></div>
+<div id="saveAddrBox" hidden><label class="check"><input type="checkbox" id="saveAddr"> <span data-i18n="saveAddr"></span></label><input id="saveLabel" maxlength="30" data-i18n-ph="addrLabelPh" hidden></div>
 <p class="note" id="minNote" hidden></p>
 </div>
 <div id="payBox"><label data-i18n="payment"></label><div class="chips" id="pays"></div><div class="payinfo" id="whishInfo" hidden></div></div>
@@ -103,6 +107,7 @@ footer{border-top:1px solid var(--line)}footer .wrap{display:flex;flex-wrap:wrap
 </div>
 <p class="note" data-i18n="showCard"></p>
 <div id="bday"></div>
+<div id="addrBook"></div>
 <div id="emailBox"></div>
 <div id="inviteBox"></div>
 <h3 style="margin:24px 0 6px" data-i18n="rewards"></h3><div id="rewards"></div>

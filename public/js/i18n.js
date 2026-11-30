@@ -54,6 +54,13 @@ const D = {
   rsTitle: ['Reset your password', 'إعادة تعيين كلمة المرور'], rsTxt: ['We\'ll email a code to the verified email on your account.', 'سنرسل رمزاً إلى البريد المؤكَّد في حسابك.'],
   rsSend: ['Email me a code', 'أرسل الرمز إلى بريدي'], rsSent: ['Code sent to {e}', 'تم إرسال الرمز إلى {e}'], rsNew: ['New password', 'كلمة المرور الجديدة'], rsSave: ['Set new password', 'احفظ كلمة المرور الجديدة'],
   rsDone: ['Password changed. You are logged in.', 'تم تغيير كلمة المرور وتسجيل دخولك.'], rsNoEmail: ['No verified email? ', 'لا يوجد بريد مؤكَّد؟ '], back: ['Back to log in', 'العودة لتسجيل الدخول'], forgotEmail: ['Reset by email', 'إعادة التعيين عبر البريد'],
+  myAddrs: ['My addresses', 'عناويني'], addAddr: ['+ Add address', '+ أضف عنواناً'], newAddr: ['+ New address', '+ عنوان جديد'], deliverTo: ['Deliver to', 'التوصيل إلى'],
+  addrLabel: ['Name this address', 'اسم هذا العنوان'], addrLabelPh: ['Home, Work, Grandma…', 'البيت، العمل، بيت جدّتي…'], noAddrs: ['No saved addresses yet. Save one to order faster.', 'لا عناوين محفوظة بعد. احفظ عنواناً لتطلب أسرع.'],
+  useLoc: ['📍 Pin my current location', '📍 حدّد موقعي الحالي'], locing: ['Locating…', 'جارٍ تحديد الموقع…'], locPinned: ['📍 Location pinned', '📍 تم تحديد الموقع'], viewMap: ['View on map', 'عرض على الخريطة'], removePin: ['Remove', 'إزالة'],
+  locErr: ["Couldn't get your location. Allow location access and try again.", 'تعذّر تحديد موقعك. اسمح بالوصول إلى الموقع وحاول مجدداً.'],
+  saveAddr: ['Save to my addresses', 'احفظ في عناويني'], addrSaved: ['Address saved', 'تم حفظ العنوان'], addrDeleted: ['Address deleted', 'تم حذف العنوان'], delAddrQ: ['Delete this address?', 'حذف هذا العنوان؟'],
+  makeDefault: ['Make default', 'اجعله الافتراضي'], dflt: ['Default', 'الافتراضي'], aEdit: ['Edit', 'تعديل'], aDel: ['Delete', 'حذف'], aSave: ['Save address', 'احفظ العنوان'], aCancel: ['Cancel', 'إلغاء'],
+  maxAddrs: ['You can save up to 10 addresses.', 'يمكنك حفظ ١٠ عناوين كحد أقصى.'], errLabel: ['Please name this address.', 'الرجاء تسمية هذا العنوان.'], noAreaAny: ['No area', 'بدون منطقة'],
   openDaily: ['Hours', 'الدوام'], callUs: ['WhatsApp / call', 'واتساب / اتصال'], days: [['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'], ['الأحد', 'الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت']]
 };
 export let lang = 'en';

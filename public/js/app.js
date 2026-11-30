@@ -4,6 +4,7 @@ const { doc, collection, onSnapshot, query, where, orderBy, limit, addDoc, setDo
 
 let site = {}, builder = null, items = [], offers = [];
 let user = null, me = null, subs = [], afterLogin = null;
+let chosenAddr = null, pin = null, addrEdit = null, draftPin = null;
 let cart = []; let mode = 'Pickup', pay = 'cash';
 try { cart = JSON.parse(localStorage.getItem('crunchiCart2') || '[]'); } catch (e) { cart = []; }
 const save = () => { try { localStorage.setItem('crunchiCart2', JSON.stringify(cart)); } catch (e) {} };
@@ -125,6 +126,14 @@ function renderCheckout() {
   const cur = $('#area').value;
   $('#area').innerHTML = `<option value="">${t('chooseArea')}</option>` + (dl.areas || []).map((a, i) => `<option value="${i + 1}">${esc(tx(a.name))} · ${a.fee ? money(a.fee) : t('free')}</option>`).join('');
   $('#area').value = cur;
+  const saved = myAddrs();
+  if (mode === 'Delivery' && chosenAddr === null && saved.length) applyAddr(saved[0]);
+  if (chosenAddr && chosenAddr !== 'new' && !saved.find(a => a.id === chosenAddr)) chosenAddr = 'new';
+  $('#savedBox').hidden = !saved.length;
+  $('#savedAddrs').innerHTML = saved.map(a => `<button type="button" class="chip" data-addr="${esc(a.id)}" aria-pressed="${chosenAddr === a.id}">${a.lat != null ? '📍 ' : ''}${esc(a.label)}</button>`).join('') + `<button type="button" class="chip" data-addr="new" aria-pressed="${chosenAddr === 'new' || chosenAddr === null}">${t('newAddr')}</button>`;
+  $('#pinRow').innerHTML = pinHtml(pin, 'co');
+  const canSave = !!user && !!me && (chosenAddr === 'new' || chosenAddr === null) && saved.length < 10;
+  $('#saveAddrBox').hidden = !canSave; $('#saveLabel').hidden = !$('#saveAddr').checked;
   $('#minNote').hidden = !dl.minOrder; $('#minNote').textContent = dl.minOrder ? t('minOrder', { n: money(dl.minOrder) }) : '';
   const methods = [...(pm.cash !== false ? [['cash', t('cash')]] : []), ...(pm.whish ? [['whish', t('whish')]] : [])];
   if (!methods.find(m => m[0] === pay)) pay = methods[0]?.[0] || 'cash';
@@ -135,7 +144,14 @@ function renderCheckout() {
 }
 $('#modes').addEventListener('click', e => { const c = e.target.closest('[data-mode]'); if (c) { mode = c.dataset.mode; renderCheckout(); renderCart(); } });
 $('#pays').addEventListener('click', e => { const c = e.target.closest('[data-pay]'); if (c) { pay = c.dataset.pay; renderCheckout(); } });
-$('#area').addEventListener('change', renderCart);
+$('#area').addEventListener('change', () => { detach(); renderCart(); });
+$('#addr').addEventListener('input', detach);
+$('#saveAddr').addEventListener('change', () => { $('#saveLabel').hidden = !$('#saveAddr').checked; if ($('#saveAddr').checked) $('#saveLabel').focus(); });
+$('#savedAddrs').addEventListener('click', e => { const c = e.target.closest('[data-addr]'); if (!c) return; const a = myAddrs().find(x => x.id === c.dataset.addr); if (a) applyAddr(a); else { chosenAddr = 'new'; $('#area').value = ''; $('#addr').value = ''; pin = null; } renderCheckout(); renderCart(); });
+$('#pinRow').addEventListener('click', async e => {
+  if (e.target.id === 'coPin') { const p = await locate(e.target); if (p) { pin = p; detach(); renderCheckout(); } }
+  if (e.target.id === 'coUnpin') { pin = null; detach(); renderCheckout(); }
+});
 $('#whishInfo').addEventListener('click', async e => { if (e.target.id !== 'copyWhish') return; try { await navigator.clipboard.writeText(site.payments.whishNumber); toast(t('copied')); } catch (err) { toast(site.payments.whishNumber); } });
 function renderCart() {
   $('#navCount').textContent = cart.reduce((s, x) => s + x.q, 0);
@@ -149,7 +165,7 @@ $('#lines').addEventListener('click', e => { const m = e.target.closest('[data-m
 $('#form').addEventListener('submit', e => { e.preventDefault(); placeOrder(); });
 
 function orderText(id, o) {
-  return `New order #${shortId(id)} — ${o.memberId}\n${o.items.map(x => `${x.q}× ${x.name}${x.detail ? ' (' + x.detail + ')' : ''} — ${money(x.price * x.q)}`).join('\n')}\n${o.deliveryFee ? `Delivery: ${money(o.deliveryFee)}\n` : ''}Total: ${money(o.total)}\nPayment: ${o.payment === 'whish' ? 'Whish' + (o.whishRef ? ' (ref ' + o.whishRef + ')' : '') : 'Cash'}\n${o.mode}${o.area ? ': ' + o.area : ''}${o.address ? ', ' + o.address : ''}\nName: ${o.name} · ${o.phone}${o.notes ? '\nNotes: ' + o.notes : ''}`;
+  return `New order #${shortId(id)} — ${o.memberId}\n${o.items.map(x => `${x.q}× ${x.name}${x.detail ? ' (' + x.detail + ')' : ''} — ${money(x.price * x.q)}`).join('\n')}\n${o.deliveryFee ? `Delivery: ${money(o.deliveryFee)}\n` : ''}Total: ${money(o.total)}\nPayment: ${o.payment === 'whish' ? 'Whish' + (o.whishRef ? ' (ref ' + o.whishRef + ')' : '') : 'Cash'}\n${o.mode}${o.area ? ': ' + o.area : ''}${o.address ? ', ' + o.address : ''}${o.location ? '\nLocation: ' + o.location : ''}\nName: ${o.name} · ${o.phone}${o.notes ? '\nNotes: ' + o.notes : ''}`;
 }
 async function placeOrder() {
   if (!cart.length) return toast(t('addFirst'));
@@ -166,11 +182,15 @@ async function placeOrder() {
       uid: user.uid, memberId: me.memberId || '', name: me.name, phone: me.phone,
       items: cart.map(x => ({ name: x.name, nameAr: x.nameAr, detail: x.detail, detailAr: x.detailAr, price: x.price, q: x.q })),
       subtotal: Math.round(subTotal() * 100) / 100, deliveryFee: fee(), total: grand(), mode,
-      area: mode === 'Delivery' ? en(areaSel().name) : '', address: mode === 'Delivery' ? $('#addr').value.trim() : '',
+      area: mode === 'Delivery' ? en(areaSel().name) : '', address: mode === 'Delivery' ? $('#addr').value.trim() : '', location: mode === 'Delivery' && pin ? mapUrl(pin) : '',
       payment: pay, whishRef: pay === 'whish' && $('#whishRef') ? $('#whishRef').value.trim() : '', paid: false,
       notes: $('#notes').value.trim(), status: 'new', pointsAwarded: false, createdAt: serverTimestamp()
     };
     const ref = await addDoc(collection(db, 'orders'), o);
+    if (mode === 'Delivery' && !$('#saveAddrBox').hidden && $('#saveAddr').checked) {
+      const a = { id: newId(), label: $('#saveLabel').value.trim().slice(0, 30) || tx(areaSel().name).slice(0, 30), area: o.area, details: o.address.slice(0, 200), ...(pin || {}) };
+      try { await saveAddrs([...myAddrs(), a]); chosenAddr = a.id; $('#saveAddr').checked = false; $('#saveLabel').value = ''; } catch (err) { toast(errMsg(err)); }
+    }
     cart = []; save(); renderCart(); $('#notes').value = '';
     $('#sentText').textContent = t('sentText', { id: shortId(ref.id), t: money(o.total) });
     const pm = site.payments || {};
@@ -229,12 +249,12 @@ $('#fReg').addEventListener('submit', async e => {
 
 let reviewed = new Set(), hist = [], minePending = [];
 onAuthStateChanged(auth, u => {
-  user = u; subs.splice(0).forEach(f => f()); me = null; hist = []; minePending = [];
+  user = u; subs.splice(0).forEach(f => f()); me = null; hist = []; minePending = []; chosenAddr = null; pin = null; addrEdit = null;
   $('#account').hidden = !u; renderShell(); renderCommunity(true); renderFeed();
   if (!u) return;
   let first = true;
   subs.push(onSnapshot(doc(db, 'customers', u.uid), s => {
-    me = s.data(); if (!me) return; renderAccount(); renderCommunity();
+    me = s.data(); if (!me) return; renderAccount(); renderCommunity(); renderCheckout();
     if (first) { first = false; if ($('#login').classList.contains('on')) { $('#login').classList.remove('on'); toast(t('welcomeName', { n: me.name })); if (afterLogin) { const f = afterLogin; afterLogin = null; setTimeout(f, 200); } } }
   }));
   subs.push(onSnapshot(query(collection(db, 'orders'), where('uid', '==', u.uid), orderBy('createdAt', 'desc'), limit(20)), s => renderHistory(s.docs.map(d => ({ id: d.id, ...d.data() })))));
@@ -262,6 +282,7 @@ function renderAccount() {
     const msg = t('inviteMsg', { b: rf.newPoints, c: me.memberId, u: url });
     $('#inviteBox').innerHTML = `<div class="card" style="margin-top:16px"><b>${t('invite')}</b><div class="flav">${t('inviteTxt', { a: rf.referrerPoints, b: rf.newPoints })}</div><div class="id" style="font-size:22px;color:var(--gold)" dir="ltr">${esc(me.memberId)}</div><a class="btn small" href="https://wa.me/?text=${encodeURIComponent(msg)}" target="_blank" rel="noopener">${t('shareWa')}</a></div>`;
   } else $('#inviteBox').innerHTML = '';
+  renderAddrBook();
   renderEmail();
   if (window.QRCode && me.memberId && qrFor !== me.memberId) { qrFor = me.memberId; $('#mQr').innerHTML = ''; new window.QRCode($('#mQr'), { text: me.memberId, width: 120, height: 120 }); }
   renderReview();
@@ -272,6 +293,74 @@ function renderHistory(list) {
   renderReview();
 }
 $('#history').addEventListener('click', e => { const r = e.target.closest('[data-re]'); if (!r) return; hist[+r.dataset.re].items.forEach(x => { for (let k = 0; k < x.q; k++) add({ name: x.name, nameAr: x.nameAr || x.name, detail: x.detail, detailAr: x.detailAr || x.detail, price: x.price }); }); location.hash = 'order'; });
+
+
+/* ---------- saved addresses ---------- */
+const myAddrs = () => (me && Array.isArray(me.addresses) ? me.addresses : []);
+const mapUrl = p => `https://maps.google.com/?q=${p.lat},${p.lng}`;
+const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+const areaIdx = name => (site.delivery?.areas || []).findIndex(x => en(x.name) === name) + 1;
+const areaName = name => { const a = (site.delivery?.areas || []).find(x => en(x.name) === name); return a ? tx(a.name) : name; };
+const saveAddrs = list => updateDoc(doc(db, 'customers', user.uid), { addresses: list });
+function applyAddr(a) { chosenAddr = a.id; const i = areaIdx(a.area); $('#area').value = i ? String(i) : ''; $('#addr').value = a.details || ''; pin = a.lat != null ? { lat: a.lat, lng: a.lng } : null; }
+function detach() { if (chosenAddr && chosenAddr !== 'new') { chosenAddr = 'new'; renderCheckout(); } }
+function pinHtml(p, pre) {
+  return p ? `<span>${t('locPinned')}</span> <a href="${mapUrl(p)}" target="_blank" rel="noopener">${t('viewMap')}</a> <button type="button" class="btn ghost small" id="${pre}Unpin">${t('removePin')}</button>`
+    : `<button type="button" class="btn ghost small" id="${pre}Pin">${t('useLoc')}</button>`;
+}
+function locate(btn) {
+  return new Promise(res => {
+    if (!navigator.geolocation) { toast(t('locErr')); return res(null); }
+    const old = btn.textContent; btn.disabled = true; btn.textContent = t('locing');
+    navigator.geolocation.getCurrentPosition(
+      p => { btn.disabled = false; btn.textContent = old; res({ lat: Math.round(p.coords.latitude * 1e5) / 1e5, lng: Math.round(p.coords.longitude * 1e5) / 1e5 }); },
+      () => { btn.disabled = false; btn.textContent = old; toast(t('locErr')); res(null); },
+      { enableHighAccuracy: true, timeout: 15000, maximumAge: 60000 });
+  });
+}
+function renderAddrBook() {
+  const box = $('#addrBook'); if (!box || !me) return;
+  const list = myAddrs(), areas = site.delivery?.areas || [];
+  if (addrEdit) {
+    const a = addrEdit === 'new' ? {} : list.find(x => x.id === addrEdit) || {};
+    if ($('#abForm')) return; // keep what the customer is typing
+    box.innerHTML = `<div class="card" style="margin-top:16px" id="abForm"><b>${addrEdit === 'new' ? t('addAddr').replace('+ ', '') : t('aEdit')}</b>
+      <label for="abLabel">${t('addrLabel')}</label><input id="abLabel" maxlength="30" value="${esc(a.label || '')}" placeholder="${esc(t('addrLabelPh'))}">
+      ${areas.length ? `<label for="abArea">${t('area')}</label><select id="abArea"><option value="">${t('chooseArea')}</option>${areas.map(x => `<option value="${esc(en(x.name))}"${en(x.name) === a.area ? ' selected' : ''}>${esc(tx(x.name))}</option>`).join('')}</select>` : ''}
+      <label for="abDetails">${t('address')}</label><textarea id="abDetails" rows="2" maxlength="200" placeholder="${esc(t('addrPh'))}">${esc(a.details || '')}</textarea>
+      <div class="pinrow" id="abPinRow">${pinHtml(draftPin, 'ab')}</div>
+      <div style="display:flex;gap:8px;margin-top:12px"><button type="button" class="btn small" id="abSave">${t('aSave')}</button><button type="button" class="btn ghost small" id="abCancel">${t('aCancel')}</button></div></div>`;
+    return;
+  }
+  box.innerHTML = `<h3 style="margin:24px 0 6px">${t('myAddrs')}</h3>` + (list.length ? list.map((a, i) => `<div class="line" style="flex-wrap:wrap"><div class="t" style="flex:1 1 100%"><b>${a.lat != null ? '📍 ' : ''}${esc(a.label)}</b>${i === 0 ? ` <span class="pill ready">${t('dflt')}</span>` : ''}<small>${a.area ? esc(areaName(a.area)) + ' · ' : ''}${esc(a.details)}</small></div>
+    <div style="display:flex;gap:6px;flex-wrap:wrap;width:100%;justify-content:flex-end">${i ? `<button class="btn ghost small" type="button" data-adf="${esc(a.id)}">${t('makeDefault')}</button>` : ''}<button class="btn ghost small" type="button" data-ae="${esc(a.id)}">${t('aEdit')}</button><button class="btn ghost small" type="button" data-ad="${esc(a.id)}" aria-label="${t('aDel')}">${t('aDel')}</button></div></div>`).join('') : `<div class="empty">${t('noAddrs')}</div>`)
+    + (list.length < 10 ? `<button class="btn ghost small" type="button" id="abAdd" style="margin-top:8px">${t('addAddr')}</button>` : '');
+}
+$('#addrBook').addEventListener('click', async e => {
+  const id = x => e.target.closest('[' + x + ']')?.getAttribute(x);
+  const list = myAddrs();
+  if (e.target.id === 'abAdd') { addrEdit = 'new'; draftPin = null; renderAddrBook(); $('#abLabel').focus(); return; }
+  if (id('data-ae')) { const a = list.find(x => x.id === id('data-ae')); addrEdit = a.id; draftPin = a.lat != null ? { lat: a.lat, lng: a.lng } : null; renderAddrBook(); return; }
+  if (e.target.id === 'abCancel') { addrEdit = null; $('#addrBook').innerHTML = ''; renderAddrBook(); return; }
+  if (e.target.id === 'abPin') { const p = await locate(e.target); if (p) { draftPin = p; $('#abPinRow').innerHTML = pinHtml(draftPin, 'ab'); } return; }
+  if (e.target.id === 'abUnpin') { draftPin = null; $('#abPinRow').innerHTML = pinHtml(null, 'ab'); return; }
+  try {
+    if (e.target.id === 'abSave') {
+      const label = $('#abLabel').value.trim(), details = $('#abDetails').value.trim(), area = $('#abArea') ? $('#abArea').value : '';
+      if (!label) return toast(t('errLabel'));
+      if ($('#abArea') && !area) return toast(t('errArea'));
+      if (!details) return toast(t('errAddr'));
+      const a = { id: addrEdit === 'new' ? newId() : addrEdit, label, area, details, ...(draftPin || {}) };
+      if (addrEdit === 'new' && list.length >= 10) return toast(t('maxAddrs'));
+      e.target.disabled = true;
+      await saveAddrs(addrEdit === 'new' ? [...list, a] : list.map(x => (x.id === a.id ? a : x)));
+      if (chosenAddr === a.id) applyAddr(a);
+      addrEdit = null; $('#addrBook').innerHTML = ''; renderAddrBook(); toast(t('addrSaved')); return;
+    }
+    if (id('data-adf')) { const a = list.find(x => x.id === id('data-adf')); await saveAddrs([a, ...list.filter(x => x !== a)]); return; }
+    if (id('data-ad')) { if (!confirm(t('delAddrQ'))) return; await saveAddrs(list.filter(x => x.id !== id('data-ad'))); toast(t('addrDeleted')); }
+  } catch (err) { toast(errMsg(err)); e.target.disabled = false; }
+});
 
 /* ---------- optional email verification ---------- */
 let emStep = 'email', emChanging = false;
