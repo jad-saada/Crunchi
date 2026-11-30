@@ -3,4 +3,4 @@ import { SUPABASE_URL } from './config.js';
 const forceDemo = /[?&]demo\b/.test(location.search);
 export const DEMO = forceDemo || !SUPABASE_URL;
 const B = DEMO ? await import('./demo.js') : await import('./live.js');
-export const { auth, db, fs, onAuthStateChanged, signOut, register, login, changePassword, adminSetPassword, uploadPhoto, emailVerify } = B;
+export const { auth, db, fs, onAuthStateChanged, signOut, register, login, changePassword, adminSetPassword, uploadPhoto, emailVerify, resetPassword } = B;

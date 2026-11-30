@@ -135,4 +135,17 @@ export async function emailVerify(action, payload = {}) {
   Object.assign(c, { email: emailPending.email, emailVerified: true, emailBonusGiven: true, points: (Number(c.points) || 0) + bonus });
   emailPending = null; commit(); return { ok: true, bonus };
 }
+let resetPending = null;
+export async function resetPassword(action, payload = {}) {
+  load(); const p = normPhone(payload.phone); const u = store.users[p]; const c = u && col('customers')[u.uid];
+  if (!c || !c.emailVerified || !c.email) throw new Error('No verified email on this account. Please message us on WhatsApp to reset your password.');
+  if (action === 'send') {
+    resetPending = { p, code: String(Math.floor(100000 + Math.random() * 900000)) };
+    setTimeout(() => { const t = document.getElementById('toast'); if (t) { t.textContent = 'Demo email code: ' + resetPending.code; t.classList.add('on'); setTimeout(() => t.classList.remove('on'), 5000); } }, 50);
+    const [a, d] = c.email.split('@'); return { ok: true, email: a[0] + '***@' + d };
+  }
+  if (String(payload.password || '').length < 6) throw new Error('Password must be at least 6 characters.');
+  if (!resetPending || resetPending.p !== p || String(payload.code).trim() !== resetPending.code) throw new Error('Wrong code.');
+  u.pw = await hash(payload.password); resetPending = null; persist(); return { ok: true };
+}
 export async function uploadPhoto(file) { return shrinkImage(file, 700, false); }

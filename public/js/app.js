@@ -1,4 +1,4 @@
-import { auth, db, fs, onAuthStateChanged, signOut, register, login, changePassword, uploadPhoto, emailVerify, $, money, esc, toast, errMsg, todayMMDD, offerLive, applyColors, shortId, openState, fmtTime } from './fb.js';
+import { auth, db, fs, onAuthStateChanged, signOut, register, login, changePassword, uploadPhoto, emailVerify, resetPassword, $, money, esc, toast, errMsg, todayMMDD, offerLive, applyColors, shortId, openState, fmtTime } from './fb.js';
 import { t, tx, en, L, lang, setLang, applyLang } from './i18n.js';
 const { doc, collection, onSnapshot, query, where, orderBy, limit, addDoc, setDoc, updateDoc, serverTimestamp, increment, arrayUnion, arrayRemove } = fs;
 
@@ -45,6 +45,7 @@ function renderShell() {
   $('#placeBtn').textContent = user ? t('placeOrder') : t('loginToOrder');
   $('#orderNote').hidden = !!user;
   $('#acctBtn').textContent = user ? t('myCrunchi') : t('login');
+  $('#forgot2').href = `https://wa.me/${waNum()}?text=${encodeURIComponent('Hi Crunchi, I forgot my app password. My phone number is: ')}`;
   $('#forgot').href = `https://wa.me/${waNum()}?text=${encodeURIComponent('Hi Crunchi, I forgot my app password. My phone number is: ')}`;
   $('#termsText').textContent = L(site, 'terms');
   $('#refBox').hidden = !(site.referral && site.referral.enabled);
@@ -182,11 +183,27 @@ async function placeOrder() {
 }
 
 /* ---------- login / register ---------- */
-const authTab = x => { document.querySelectorAll('[data-auth]').forEach(y => y.setAttribute('aria-pressed', y.dataset.auth === x)); $('#fLogin').hidden = x !== 'login'; $('#fReg').hidden = x !== 'register'; $('#loginErr').textContent = ''; };
+const authTab = x => { document.querySelectorAll('[data-auth]').forEach(y => y.setAttribute('aria-pressed', y.dataset.auth === x)); $('#fLogin').hidden = x !== 'login'; $('#fReg').hidden = x !== 'register'; $('#fReset').hidden = x !== 'reset'; if (x === 'reset') { $('#rsStep1').hidden = false; $('#rsStep2').hidden = true; $('#rsPhone').value = $('#lPhone').value; } $('#loginErr').textContent = ''; };
 function openLogin(tab = 'login') { authTab(tab); $('#login').classList.add('on'); setTimeout(() => (tab === 'login' ? $('#lPhone') : $('#rName')).focus(), 50); }
 document.querySelectorAll('.sheet').forEach(s => s.addEventListener('click', e => { if (e.target === s || e.target.closest('[data-close]')) { s.classList.remove('on'); if (s.id === 'sent') location.hash = 'account'; } }));
 document.addEventListener('keydown', e => { if (e.key === 'Escape') document.querySelectorAll('.sheet.on').forEach(s => s.classList.remove('on')); });
 document.querySelectorAll('[data-auth]').forEach(x => x.addEventListener('click', () => authTab(x.dataset.auth)));
+$('#toReset').addEventListener('click', e => { e.preventDefault(); authTab('reset'); $('#rsPhone').focus(); });
+$('#rsBack').addEventListener('click', e => { e.preventDefault(); authTab('login'); });
+$('#rsSend').addEventListener('click', async e => {
+  $('#loginErr').textContent = ''; e.target.disabled = true;
+  try { const r = await resetPassword('send', { phone: $('#rsPhone').value }); $('#rsSentTo').textContent = t('rsSent', { e: (r && r.email) || '' }); $('#rsStep1').hidden = true; $('#rsStep2').hidden = false; $('#rsCode').focus(); }
+  catch (err) { $('#loginErr').textContent = errMsg(err); }
+  e.target.disabled = false;
+});
+$('#fReset').addEventListener('submit', async e => {
+  e.preventDefault(); $('#loginErr').textContent = '';
+  const pw = $('#rsPw').value; if (pw.length < 6) return $('#loginErr').textContent = t('errPw');
+  busy(e.target, true);
+  try { await resetPassword('confirm', { phone: $('#rsPhone').value, code: $('#rsCode').value, password: pw }); await login($('#rsPhone').value, pw); $('#rsPw').value = $('#rsCode').value = ''; toast(t('rsDone')); }
+  catch (err) { $('#loginErr').textContent = errMsg(err); }
+  busy(e.target, false);
+});
 $('#lShow').addEventListener('change', e => { $('#lPw').type = e.target.checked ? 'text' : 'password'; });
 $('#termsLink').addEventListener('click', e => { e.preventDefault(); $('#termsText').hidden = !$('#termsText').hidden; });
 $('#acctBtn').addEventListener('click', () => user ? (location.hash = 'account') : openLogin());

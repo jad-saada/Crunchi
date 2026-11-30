@@ -122,7 +122,16 @@ footer{border-top:1px solid var(--line)}footer .wrap{display:flex;flex-wrap:wrap
 <label for="lPw" data-i18n="password"></label><input id="lPw" type="password" autocomplete="current-password" dir="ltr">
 <label class="check"><input type="checkbox" id="lShow"> <span data-i18n="showPw"></span></label>
 <button class="btn" type="submit" style="width:100%;margin-top:6px" data-i18n="login"></button>
-<p class="note"><span data-i18n="forgot"></span> <a id="forgot" style="color:var(--gold)" href="#" data-i18n="forgotWa"></a> <span data-i18n="forgotEnd"></span></p>
+<p class="note"><span data-i18n="forgot"></span> <a href="#" id="toReset" style="color:var(--gold)" data-i18n="forgotEmail"></a> · <a id="forgot" style="color:var(--gold)" href="#" data-i18n="forgotWa"></a></p>
+</form>
+<form id="fReset" hidden novalidate>
+<h4 style="margin:12px 0 0;font-size:18px" data-i18n="rsTitle"></h4><p class="note" data-i18n="rsTxt"></p>
+<div id="rsStep1"><label for="rsPhone" data-i18n="phone"></label><input id="rsPhone" type="tel" inputmode="tel" autocomplete="username" placeholder="70 123 456" dir="ltr">
+<button class="btn" type="button" id="rsSend" style="width:100%;margin-top:12px" data-i18n="rsSend"></button></div>
+<div id="rsStep2" hidden><p class="note" id="rsSentTo"></p><label for="rsCode" data-i18n="emCode"></label><input id="rsCode" inputmode="numeric" autocomplete="one-time-code" maxlength="6" dir="ltr">
+<label for="rsPw"><span data-i18n="rsNew"></span> <span style="color:var(--mute);font-weight:500" data-i18n="min6"></span></label><input id="rsPw" type="password" autocomplete="new-password" dir="ltr">
+<button class="btn" type="submit" style="width:100%;margin-top:12px" data-i18n="rsSave"></button></div>
+<p class="note"><span data-i18n="rsNoEmail"></span><a id="forgot2" style="color:var(--gold)" href="#" data-i18n="forgotWa"></a> · <a href="#" id="rsBack" style="color:var(--gold)" data-i18n="back"></a></p>
 </form>
 <form id="fReg" hidden autocomplete="on" novalidate>
 <label for="rName" data-i18n="yourName"></label><input id="rName" autocomplete="name" maxlength="60">

@@ -122,6 +122,7 @@ export async function changePassword(oldPw, newPw) {
 }
 export async function adminSetPassword(uid, password) { await callFn('admin-set-password', { uid, password }); }
 export async function emailVerify(action, payload = {}) { return callFn('email-verify', { action, ...payload }); }
+export async function resetPassword(action, payload = {}) { return callFn('password-reset', { action, ...payload, phone: normPhone(payload.phone) }); }
 
 export async function uploadPhoto(file, folder = 'photos') {
   const blob = await shrinkImage(file, 1200, true);

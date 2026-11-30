@@ -51,6 +51,9 @@ const D = {
   emTitle: ['Add your email · +{n} points', 'أضف بريدك الإلكتروني · +{n} نقطة'], emTxt: ['Verify your email to get {n} bonus points and hear about new offers first.', 'أكّد بريدك الإلكتروني لتحصل على {n} نقطة هدية وتكون أول من يعرف بالعروض الجديدة.'],
   emLabel: ['Email address', 'البريد الإلكتروني'], emSend: ['Send code', 'أرسل الرمز'], emCode: ['Code from the email', 'الرمز من البريد'], emConfirm: ['Confirm', 'تأكيد'],
   emSent: ['Code sent. Check your inbox (and spam).', 'تم إرسال الرمز. تفقّد بريدك (والرسائل غير المرغوبة).'], emDone: ['Email verified! +{n} points', 'تم تأكيد البريد! +{n} نقطة'], emVerified: ['Email verified: {e}', 'البريد مؤكَّد: {e}'], emChange: ['Change email', 'تغيير البريد'],
+  rsTitle: ['Reset your password', 'إعادة تعيين كلمة المرور'], rsTxt: ['We\'ll email a code to the verified email on your account.', 'سنرسل رمزاً إلى البريد المؤكَّد في حسابك.'],
+  rsSend: ['Email me a code', 'أرسل الرمز إلى بريدي'], rsSent: ['Code sent to {e}', 'تم إرسال الرمز إلى {e}'], rsNew: ['New password', 'كلمة المرور الجديدة'], rsSave: ['Set new password', 'احفظ كلمة المرور الجديدة'],
+  rsDone: ['Password changed. You are logged in.', 'تم تغيير كلمة المرور وتسجيل دخولك.'], rsNoEmail: ['No verified email? ', 'لا يوجد بريد مؤكَّد؟ '], back: ['Back to log in', 'العودة لتسجيل الدخول'], forgotEmail: ['Reset by email', 'إعادة التعيين عبر البريد'],
   openDaily: ['Hours', 'الدوام'], callUs: ['WhatsApp / call', 'واتساب / اتصال'], days: [['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'], ['الأحد', 'الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت']]
 };
 export let lang = 'en';

@@ -1,7 +1,7 @@
 // Shared setup + helpers for the customer app and the admin panel.
 // Uses the real Firebase backend when js/config.js is filled in, otherwise a demo that runs on this device.
-import { DEMO, auth, db, fs, onAuthStateChanged, signOut, register, login, changePassword, adminSetPassword, uploadPhoto, emailVerify } from './backend.js';
-export { DEMO, auth, db, fs, onAuthStateChanged, signOut, register, login, changePassword, adminSetPassword, uploadPhoto, emailVerify };
+import { DEMO, auth, db, fs, onAuthStateChanged, signOut, register, login, changePassword, adminSetPassword, uploadPhoto, emailVerify, resetPassword } from './backend.js';
+export { DEMO, auth, db, fs, onAuthStateChanged, signOut, register, login, changePassword, adminSetPassword, uploadPhoto, emailVerify, resetPassword };
 export { normPhone } from './util.js';
 
 // Admins are listed in the admins collection (rules check the same list).
