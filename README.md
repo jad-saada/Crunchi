@@ -28,41 +28,24 @@ Customer app + admin panel + community wall for Crunchi (Beverages & Sweets).
 - **Customers:** search, scan the member QR, add or redeem points, birthday treat, set a new password, export CSV.
 - **Settings:** shop info, open/closed, announcement bar, colours, points and rewards, birthday offer, community on/off and approval, registration terms, **admins**.
 
-## Try it now: demo mode
-While `public/js/config.js` is not filled in, the app runs as a **demo**: everything works, but data is saved only on the device you're using.
-- The **first account registered on a device becomes the admin** (demo only).
-- One browser holds one login at a time, so to test customer and admin together, use two different browsers.
+## Backend: Supabase (live)
+The app runs on the Supabase project **Crunchi** (`lzedaryvcgqbivzwyese`):
+- **Accounts:** phone number + password. Registration goes through the `register` server function, which creates the login without email confirmation, gives the next member ID, and makes owner numbers admins.
+- **Database:** one table per collection (`settings, items, offers, customers, orders, posts, comments, feedback, admins, counters`) protected by row-level security and guard triggers. See `supabase/migrations/`.
+- **Live updates:** Supabase Realtime. New orders appear in admin instantly.
+- **Photos:** the public `media` bucket. Admins upload anywhere; members only in their own `posts/` folder.
+- **Owner numbers:** the `owner_phones` table (currently `+96170628318`). Registering with that number makes you admin. Add more admins later from Admin › Settings › Admins.
+- **Forgot password:** customers message you on WhatsApp, and you set a new one in Admin › Customers (`admin-set-password` function).
 
-## Host it on Vercel
-vercel.com › Add New › Project › import `jad-saada/Crunchi` › Deploy. No settings needed (`vercel.json` serves `public/`). Every push redeploys.
+Add `?demo` to the address (e.g. `index.html?demo`) to try the on-device demo without touching real data.
 
-## Go live: real accounts for all customers (Firebase, about 45 minutes)
-1. console.firebase.google.com › **Add project** `crunchi` › upgrade to **Blaze** and set a $5 budget alert. The free tier covers a shop this size.
-2. **Authentication › Get started › Email/Password › Enable.** The app turns phone numbers into logins behind the scenes; customers only ever see their phone number.
-3. **Firestore Database › Create** (europe-west1). **Storage › Get started.**
-4. **Project settings › Your apps › Web**: copy the config into `public/js/config.js`, and the project ID into `.firebaserc`.
-5. **Authentication › Settings › Authorized domains**: add your Vercel domain.
-6. On a computer:
-   ```bash
-   npm install -g firebase-tools && firebase login
-   cp functions/.env.example functions/.env    # put your number in ADMIN_PHONES
-   firebase functions:secrets:set WA_TOKEN     # type: none  (unless you use the WhatsApp API, below)
-   cd functions && npm install && cd ..
-   firebase deploy --only functions,firestore,storage
-   git add -A && git commit -m "Connect Firebase" && git push   # Vercel redeploys
-   ```
-7. Open the app and **register with the number you put in `ADMIN_PHONES`**. You become admin automatically.
-8. Open `/admin.html` › **Settings › Load default menu**, then add photos and check prices.
+## Hosting (Vercel)
+vercel.com › Add New › Project › import `jad-saada/Crunchi` › Deploy. `vercel.json` serves `public/`; every push redeploys.
 
-## Optional: automatic WhatsApp alerts (no customer tap needed)
-This needs the WhatsApp Business **Cloud API** (Meta Business verification, a dedicated number, and an approved *utility* template). Set `WA_PHONE_ID`, `SHOP_WHATSAPP` and `WA_ORDER_TEMPLATE` in `functions/.env`, and the real token with `firebase functions:secrets:set WA_TOKEN`. A birthday template (`WA_BIRTHDAY_TEMPLATE`) works the same way.
-
-## Security built in
-- Menu, offers and settings can be changed only by admins (checked by the server, not just hidden in the app).
-- A customer can only read their own profile and orders. They can't change their points or member ID, and can set their birthday only once.
-- Only registered members can order, post, like or comment. Customer posts can't be "official" or pinned, and are held for approval if that's switched on.
-- Photos are limited to 3 MB and resized before upload.
+## Security tested
+Checked inside the database (and rolled back): visitors can browse but not edit or order; customers can't give themselves points, fake completed orders, post as Crunchi, fake likes, or review an order before it's completed; admins can complete orders, give points, edit prices and moderate.
 
 ## Notes
 - Order totals are calculated on the customer's phone. You see every item, so check large or odd orders before completing them.
 - After changing files, bump the version in `public/sw.js` so installed apps update.
+- The Supabase project is in Sydney. If pages feel slow from Lebanon, a new project in Frankfurt (eu-central-1) would be faster; the migration files recreate everything.
