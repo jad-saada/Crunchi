@@ -59,3 +59,18 @@ Checked inside the database (and rolled back): visitors can browse but not edit 
 - Order totals are calculated on the customer's phone. You see every item, so check large or odd orders before completing them.
 - After changing files, bump the version in `public/sw.js` so installed apps update.
 - The Supabase project is in Sydney. If pages feel slow from Lebanon, a new project in Frankfurt (eu-central-1) would be faster; the migration files recreate everything.
+
+## Counter (POS) — `pos.html`
+
+Replaces the old till. Counter sales go into the same `orders` table (`source: "pos"`), so the dashboard, reports, customer history and points stay in one place. All money rules (totals, discount limit, cash check, points, rewards, drawer maths) run in the database functions `pos_*` (migration `004_pos.sql`), not in the browser.
+
+**Set up once**
+1. Admin → Settings → **Counter (POS)**: exchange rate, LBP rounding, cashier discount limit, receipt header/footer.
+2. Each cashier registers in the app, then Admin → Settings → **Staff** → add by phone. Disable them there when they leave.
+3. On the counter laptop/tablet open `https://<your-site>/pos.html` in Chrome and log in. Install it (⋮ → Install / Add to Home screen) so it opens like an app.
+4. Receipt printer: install its driver and set it as the **default printer**, paper 80 mm, margins none. To print without the dialog, start Chrome with `--kiosk-printing` (Windows: add it to the shortcut target).
+5. Cash drawer: plug it into the printer and enable "open cash drawer" in the printer driver settings (most thermal printers have this), so it opens on every receipt.
+
+**Daily use**: Open shift (count the drawer) → sell → Shift → enter counted USD and LBP → Close shift (prints the Z report). Owner sees everything in Admin → **Reports** (CSV export for the accountant).
+
+**No internet**: sales keep working and are saved on the device, then sync automatically (the top pill shows how many are waiting). Opening/closing a shift, member lookup and cancelling need internet. Don't clear the browser data on the counter device while sales are waiting.

@@ -124,6 +124,17 @@ export async function adminSetPassword(uid, password) { await callFn('admin-set-
 export async function emailVerify(action, payload = {}) { return callFn('email-verify', { action, ...payload }); }
 export async function resetPassword(action, payload = {}) { return callFn('password-reset', { action, ...payload, phone: normPhone(payload.phone) }); }
 
+// Counter (POS) server functions. Errors caused by no connection are marked .offline so sales can be queued.
+export async function rpc(name, args = {}) {
+  let res;
+  try { res = await sb.rpc(name, args); } catch (e) { const err = new Error('No connection'); err.offline = true; throw err; }
+  if (res.error) {
+    const m = String(res.error.message || '');
+    if (!navigator.onLine || /failed to fetch|networkerror|load failed|network request failed|fetch/i.test(m) && !res.error.code) { const err = new Error('No connection'); err.offline = true; throw err; }
+    throw fail(res.error);
+  }
+  return res.data;
+}
 export async function savePushSub(sub) { const { error } = await sb.rpc('save_push_sub', { p_sub: sub }); if (error) throw fail(error); }
 export async function removePushSub(endpoint) { await sb.rpc('remove_push_sub', { p_endpoint: endpoint }); }
 export async function uploadPhoto(file, folder = 'photos') {

@@ -148,6 +148,68 @@ export async function resetPassword(action, payload = {}) {
   if (!resetPending || resetPending.p !== p || String(payload.code).trim() !== resetPending.code) throw new Error('Wrong code.');
   u.pw = await hash(payload.password); resetPending = null; persist(); return { ok: true };
 }
+// ---- Counter (POS) — same rules as the live database functions, for the demo ----
+const r2 = n => Math.round(n * 100) / 100;
+const num = (o, k) => Math.max(Number(o && o[k]) || 0, 0);
+const isAdminU = uid => !!col('admins')[uid];
+const isStaffU = uid => isAdminU(uid) || (col('staff')[uid] && col('staff')[uid].active !== false);
+const staffName = uid => (col('staff')[uid] || {}).name || (col('customers')[uid] || {}).name || 'Owner';
+const openShiftOf = uid => Object.entries(col('shifts')).find(([, x]) => x.staffId === uid && x.status === 'open');
+const shiftSummary = id => {
+  const sh = col('shifts')[id] || {}; const os = Object.values(col('orders')).filter(o => o.shiftId === id && o.source === 'pos');
+  const ok = os.filter(o => o.status === 'completed'), bad = os.filter(o => o.status === 'cancelled'); const sum = (a, f) => a.reduce((t, o) => t + f(o), 0);
+  const byMethod = {}; ok.forEach(o => { const k = o.payment.method; byMethod[k] = byMethod[k] || { total: 0, count: 0 }; byMethod[k].total = r2(byMethod[k].total + o.total); byMethod[k].count++; });
+  const cin = { usd: sum(ok, o => num(o.payment.cashIn, 'usd')), lbp: sum(ok, o => num(o.payment.cashIn, 'lbp')) }, cout = { usd: sum(ok, o => num(o.payment.changeOut, 'usd')), lbp: sum(ok, o => num(o.payment.changeOut, 'lbp')) };
+  return { sales: ok.length, gross: r2(sum(ok, o => o.subtotal)), discounts: r2(sum(ok, o => (o.discount || {}).amount || 0)), net: r2(sum(ok, o => o.total)), byMethod, cashIn: cin, changeOut: cout,
+    voids: bad.length, voidTotal: r2(sum(bad, o => o.total)), expected: { usd: r2(num(sh.opening, 'usd') + cin.usd - cout.usd), lbp: num(sh.opening, 'lbp') + cin.lbp - cout.lbp } };
+};
+const POS = {
+  pos_me() { const u = curUser(); if (!u || !isStaffU(u.uid)) return { staff: false }; const o = openShiftOf(u.uid); return { staff: true, admin: isAdminU(u.uid), uid: u.uid, name: staffName(u.uid), shift: o ? { id: o[0], ...o[1] } : null }; },
+  pos_open_shift({ p_opening }) { const u = curUser(); if (!u || !isStaffU(u.uid)) throw new Error('This account is not a cashier. Ask the owner to add you as staff.');
+    const o = openShiftOf(u.uid); if (o) return { id: o[0], ...o[1] }; const id = newId();
+    col('shifts')[id] = { staffId: u.uid, staffName: staffName(u.uid), status: 'open', opening: { usd: num(p_opening, 'usd'), lbp: num(p_opening, 'lbp') }, openedAt: { _ts: Date.now() } }; commit(); return { id, ...col('shifts')[id] }; },
+  pos_shift_summary({ p_id }) { const sh = col('shifts')[p_id]; if (!sh) throw new Error('Shift not found.'); return { id: p_id, ...sh, summary: shiftSummary(p_id) }; },
+  pos_close_shift({ p_id, p_counted, p_note }) { const sh = col('shifts')[p_id]; if (!sh) throw new Error('Shift not found.'); if (sh.status !== 'open') throw new Error('This shift is already closed.');
+    const s = shiftSummary(p_id), c = { usd: num(p_counted, 'usd'), lbp: num(p_counted, 'lbp') };
+    Object.assign(sh, { status: 'closed', closedAt: { _ts: Date.now() }, closedBy: staffName(curUser().uid), counted: c, summary: s, note: p_note || '', diff: { usd: r2(c.usd - s.expected.usd), lbp: c.lbp - s.expected.lbp } }); commit(); return { id: p_id, ...sh }; },
+  pos_find_customer({ p_q }) { const q = String(p_q || '').trim().toUpperCase(), d = q.replace(/\D/g, '');
+    const hit = Object.entries(col('customers')).find(([, c]) => /^CR-?\d+$/.test(q) ? c.memberId === 'CR-' + d.padStart(5, '0') : d.length >= 7 && c.phone === (d.startsWith('961') ? '+' + d : '+961' + d.replace(/^0+/, '')));
+    return hit ? { uid: hit[0], name: hit[1].name, memberId: hit[1].memberId, points: hit[1].points || 0 } : null; },
+  pos_sale({ p }) {
+    const u = curUser(); if (!u || !isStaffU(u.uid)) throw new Error('Only cashiers can record sales.');
+    if (col('orders')[p.id]) { const ex = col('orders')[p.id]; return { id: p.id, receiptNo: ex.receiptNo, total: ex.total, pointsGiven: ex.pointsGiven, duplicate: true }; }
+    const sh = col('shifts')[p.shiftId]; if (!sh || sh.status !== 'open') throw new Error('This shift is closed. Open a new shift to keep selling.');
+    if (!p.items || !p.items.length) throw new Error('The sale has no items.');
+    const site = col('settings').site || {}; const sub = r2(p.items.reduce((t, l) => t + l.price * l.q, 0)); const d = p.discount || {};
+    let damt = 0; if (Number(d.value) > 0) { damt = d.type === 'pct' ? r2(sub * Math.min(d.value, 100) / 100) : Math.min(r2(d.value), sub);
+      const maxp = (site.pos || {}).maxDiscountPct ?? 20; if (!isAdminU(u.uid) && damt > r2(sub * maxp / 100) + 0.001) throw new Error(`Discounts above ${maxp} percent need the owner.`);
+      if (!String(d.reason || '').trim()) throw new Error('Please write a reason for the discount.'); }
+    const tot = r2(sub - damt), pay = p.payment || {}, meth = pay.method || 'cash', rate = Number(pay.rate) || (site.pos || {}).lbpRate || 89500;
+    let cin = { usd: num(pay.cashIn, 'usd'), lbp: num(pay.cashIn, 'lbp') }, cout = { usd: num(pay.changeOut, 'usd'), lbp: num(pay.changeOut, 'lbp') };
+    if (meth === 'cash') { if (cin.usd + cin.lbp / rate - cout.usd - cout.lbp / rate < tot - 0.15) throw new Error('Cash received is less than the total.'); } else { cin = { usd: 0, lbp: 0 }; cout = { usd: 0, lbp: 0 }; }
+    let pts = 0, rp = 0, bal = null, cu = null, rd = null;
+    if (p.customerUid) { cu = col('customers')[p.customerUid]; if (!cu) throw new Error('Customer not found.');
+      if (p.redeem) { rp = p.redeem.points; if (!(site.rewards || []).some(r => r.label === p.redeem.label && r.points === rp)) throw new Error('This reward does not exist anymore.');
+        if ((cu.points || 0) < rp) throw new Error('The customer does not have enough points for this reward.'); rd = p.redeem; }
+      pts = Math.floor(tot * (Number(site.pointsPerDollar) || 0)); bal = (cu.points || 0) - rp + pts; cu.points = bal; }
+    const c = col('counters'); c.receipts = c.receipts || { next: 1 }; const n = c.receipts.next++; const rno = 'R' + String(n).padStart(6, '0');
+    col('orders')[p.id] = { source: 'pos', mode: 'Counter', status: 'completed', paid: true, receiptNo: rno, items: p.items, subtotal: sub, total: tot,
+      discount: { type: d.type || 'amt', value: d.value || 0, amount: damt, reason: d.reason || '' }, payment: { method: meth, cashIn: cin, changeOut: cout, rate, ref: pay.ref || '' },
+      shiftId: p.shiftId, staffId: u.uid, staffName: staffName(u.uid), uid: p.customerUid || '', name: cu ? cu.name : 'Walk-in', memberId: cu ? cu.memberId : '',
+      pointsAwarded: true, pointsGiven: pts, redeem: rd, note: p.note || '', offline: !!p.offline, createdAt: { _ts: Number(p.at) || Date.now() } };
+    commit(); return { id: p.id, receiptNo: rno, subtotal: sub, discount: damt, total: tot, pointsGiven: pts, redeemed: rp, customerPoints: bal, customerName: cu && cu.name, memberId: cu && cu.memberId };
+  },
+  pos_void({ p_id, p_reason }) { const o = col('orders')[p_id]; if (!String(p_reason || '').trim()) throw new Error('Please write why this sale is cancelled.');
+    if (!o || o.source !== 'pos') throw new Error('Sale not found.'); if (o.status !== 'completed') throw new Error('This sale is already cancelled.');
+    o.status = 'cancelled'; o.void = { by: staffName(curUser().uid), reason: p_reason, at: { _ts: Date.now() } };
+    if (o.uid && col('customers')[o.uid]) { const cu = col('customers')[o.uid]; cu.points = Math.max((cu.points || 0) + ((o.redeem || {}).points || 0) - (o.pointsGiven || 0), 0); }
+    commit(); return { ok: true }; }
+};
+export async function rpc(name, args = {}) {
+  if (window.__crunchiOffline && name !== 'pos_me') { const e = new Error('No connection'); e.offline = true; throw e; } // ?offline simulates a cut
+  if (!POS[name]) throw new Error('Unknown function ' + name);
+  return JSON.parse(JSON.stringify(POS[name](args) ?? null));
+}
 export async function savePushSub() { throw new Error('Phone notifications work in the live app, not in the demo.'); }
 export async function removePushSub() {}
 export async function uploadPhoto(file) { return shrinkImage(file, 700, false); }

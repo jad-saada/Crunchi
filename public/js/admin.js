@@ -4,7 +4,7 @@ import { auth, db, fs, onAuthStateChanged, signOut, $, money, esc, toast, errMsg
 const { doc, collection, onSnapshot, query, where, orderBy, limit, getDocs, getDoc, setDoc, addDoc, updateDoc, deleteDoc, runTransaction, increment, serverTimestamp, Timestamp, getCountFromServer, writeBatch } = fs;
 let me = null, posts = [], pendingPosts = [];
 
-const TABS = [['dash', 'Dashboard'], ['orders', 'Orders'], ['menu', 'Menu'], ['offers', 'Offers'], ['community', 'Community'], ['customers', 'Customers'], ['settings', 'Settings']];
+const TABS = [['dash', 'Dashboard'], ['reports', 'Reports'], ['orders', 'Orders'], ['menu', 'Menu'], ['offers', 'Offers'], ['community', 'Community'], ['customers', 'Customers'], ['settings', 'Settings']];
 let tab = 'orders', site = {}, builder = {}, items = [], offers = [], live = [], customers = [];
 const subs = [];
 
@@ -42,7 +42,7 @@ onAuthStateChanged(auth, async u => {
 $('#tabs').addEventListener('click', e => { const t = e.target.closest('[data-tab]'); if (!t) return; tab = t.dataset.tab; document.querySelectorAll('[data-tab]').forEach(x => x.setAttribute('aria-pressed', x === t)); render(); });
 const rerender = tabs => { if (tabs.includes(tab) && !$('#sheet').classList.contains('on')) render(); };
 function beep() { try { const a = new AudioContext(), o = a.createOscillator(); o.frequency.value = 880; o.connect(a.destination); o.start(); o.stop(a.currentTime + 0.25); } catch (e) {} }
-function render() { ({ dash, orders: renderOrders, menu, offers: renderOffers, community, customers: renderCustomers, settings })[tab](); }
+function render() { ({ dash, reports, orders: renderOrders, menu, offers: renderOffers, community, customers: renderCustomers, settings })[tab](); }
 const V = html => { $('#view').innerHTML = html; };
 
 /* ---------- sheet ---------- */
@@ -91,6 +91,64 @@ async function dash() {
 }
 
 /* ---------- orders ---------- */
+/* ---------- reports (counter + app) ---------- */
+let rp = { preset: 'today' };
+const rpRange = () => {
+  const d0 = new Date(); d0.setHours(0, 0, 0, 0); const add = (d, n) => { const x = new Date(d); x.setDate(x.getDate() + n); return x; };
+  switch (rp.preset) {
+    case 'yesterday': return [add(d0, -1), d0];
+    case 'week': return [add(d0, -6), add(d0, 1)];
+    case 'month': return [new Date(d0.getFullYear(), d0.getMonth(), 1), add(d0, 1)];
+    case 'lastmonth': return [new Date(d0.getFullYear(), d0.getMonth() - 1, 1), new Date(d0.getFullYear(), d0.getMonth(), 1)];
+    case 'custom': return [new Date(rp.from + 'T00:00'), add(new Date(rp.to + 'T00:00'), 1)];
+    default: return [d0, add(d0, 1)];
+  }
+};
+const payOf = o => (typeof o.payment === 'string' ? o.payment : (o.payment && o.payment.method)) || 'cash';
+const ms = v => (v && v.toDate ? v.toDate().getTime() : v && v._ts) || 0;
+async function reports() {
+  const [from, to] = rpRange(); const iso = d => new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+  const head = `<h2>Reports</h2><p class="sub">Counter and app sales together. Cancelled sales are listed separately and not counted.</p>
+    <div class="acts" style="margin:12px 0">${[['today', 'Today'], ['yesterday', 'Yesterday'], ['week', 'Last 7 days'], ['month', 'This month'], ['lastmonth', 'Last month']].map(([k, l]) => `<button class="chip" type="button" data-rp="${k}" aria-pressed="${rp.preset === k}">${l}</button>`).join('')}
+    <input type="date" id="rpFrom" value="${iso(from)}" style="width:auto"> → <input type="date" id="rpTo" value="${iso(new Date(to.getTime() - 1))}" style="width:auto"><button class="btn ghost small" type="button" id="rpGo">Show</button></div>`;
+  V(head + '<div class="empty">Loading…</div>');
+  const [os, ss] = await Promise.all([getDocs(query(collection(db, 'orders'), where('createdAt', '>=', Timestamp.fromDate(from)))), getDocs(query(collection(db, 'shifts'), where('openedAt', '>=', Timestamp.fromDate(new Date(from.getTime() - 86400000)))))]);
+  if (tab !== 'reports') return;
+  const all = os.docs.map(d => ({ id: d.id, ...d.data() })).filter(o => ms(o.createdAt) < to.getTime());
+  const done = all.filter(o => o.status === 'completed'), voids = all.filter(o => o.status === 'cancelled' && o.source === 'pos');
+  const open = all.filter(o => o.source !== 'pos' && !['completed', 'cancelled'].includes(o.status));
+  const shifts = ss.docs.map(d => ({ id: d.id, ...d.data() })).filter(x => ms(x.openedAt) < to.getTime() && (ms(x.closedAt) || Date.now()) >= from.getTime()).sort((a, b) => ms(b.openedAt) - ms(a.openedAt));
+  const sum = (a, f) => a.reduce((t, o) => t + (Number(f(o)) || 0), 0);
+  const net = sum(done, o => o.total), gross = sum(done, o => o.subtotal ?? o.total), disc = sum(done, o => (o.discount && o.discount.amount) || 0);
+  const group = (a, key, val) => { const g = {}; a.forEach(o => { const k = key(o); g[k] = g[k] || { n: 0, v: 0 }; g[k].n++; g[k].v += Number(val(o)) || 0; }); return Object.entries(g).sort((x, y) => y[1].v - x[1].v); };
+  const byCh = group(done, o => (o.source === 'pos' ? 'Counter' : 'App'), o => o.total), byPay = group(done, payOf, o => o.total), byStaff = group(done.filter(o => o.source === 'pos'), o => o.staffName || '—', o => o.total);
+  const itemsG = {}; done.forEach(o => (o.items || []).forEach(l => { const k = l.name; itemsG[k] = itemsG[k] || { q: 0, v: 0 }; itemsG[k].q += l.q; itemsG[k].v += l.price * l.q; }));
+  const topItems = Object.entries(itemsG).sort((a, b) => b[1].v - a[1].v);
+  const hours = Array(24).fill(0); done.forEach(o => { hours[new Date(ms(o.createdAt)).getHours()] += Number(o.total) || 0; }); const hmax = Math.max(1, ...hours);
+  const tbl = (rows, cols) => `<div class="scroll"><table><thead><tr>${cols.map(c => `<th>${c}</th>`).join('')}</tr></thead><tbody>${rows || `<tr><td colspan="${cols.length}">Nothing in this period.</td></tr>`}</tbody></table></div>`;
+  const kv = arr => arr.map(([k, x]) => `<tr><td>${esc(k)}</td><td>${x.n}</td><td>${money(x.v)}</td></tr>`).join('');
+  const fmtL = n => Math.round(n).toLocaleString('en-US');
+  V(head + `<div class="stats" style="margin-top:8px"><div class="stat">Net sales<b>${money(net)}</b></div><div class="stat">Sales<b>${done.length}</b></div><div class="stat">Average sale<b>${money(done.length ? net / done.length : 0)}</b></div><div class="stat">Discounts<b>${money(disc)}</b></div><div class="stat">Cancelled<b>${voids.length} · ${money(sum(voids, o => o.total))}</b></div></div>
+    ${open.length ? `<p class="note">${open.length} app order(s) in this period are not completed yet and are not counted.</p>` : ''}
+    <div class="acts" style="margin:12px 0"><button class="btn small" type="button" id="csvSales">⬇ Sales lines (CSV / Excel)</button><button class="btn ghost small" type="button" id="csvShifts">⬇ Shifts (CSV)</button></div>
+    <div class="two"><div><h3>By channel</h3>${tbl(kv(byCh), ['Channel', 'Sales', 'Total'])}<h3>By payment</h3>${tbl(kv(byPay), ['Method', 'Sales', 'Total'])}<h3>By cashier</h3>${tbl(kv(byStaff), ['Cashier', 'Sales', 'Total'])}</div>
+    <div><h3>Items</h3>${tbl(topItems.slice(0, 40).map(([k, x]) => `<tr><td>${esc(k)}</td><td>${x.q}</td><td>${money(x.v)}</td></tr>`).join(''), ['Item', 'Qty', 'Revenue'])}</div></div>
+    <h3>Sales by hour</h3>${hours.map((v, h) => v ? `<div style="display:grid;grid-template-columns:56px minmax(0,1fr) 80px;gap:10px;align-items:center;margin:4px 0"><span>${String(h).padStart(2, '0')}:00</span><div class="bar" style="margin:0;background:var(--card)"><i style="width:${(v / hmax) * 100}%;background:var(--gold)"></i></div><span>${money(v)}</span></div>` : '').join('') || '<p class="note">No sales.</p>'}
+    <h3>Shifts</h3>${tbl(shifts.map(x => { const m = x.summary || {}; const d = x.diff || {}; const bad = x.status === 'closed' && (Math.abs(d.usd || 0) >= 0.01 || (d.lbp || 0) !== 0);
+      return `<tr><td>${esc(x.staffName || '')}</td><td>${new Date(ms(x.openedAt)).toLocaleString()}</td><td>${x.status === 'open' ? '<span class="pill ready">open</span>' : new Date(ms(x.closedAt)).toLocaleString()}</td><td>${x.status === 'closed' ? money(m.net) : '—'}</td>
+      <td>${x.status === 'closed' ? `${money(m.expected.usd)} + ${fmtL(m.expected.lbp)} LBP` : '—'}</td><td>${x.status === 'closed' ? `${money(x.counted.usd)} + ${fmtL(x.counted.lbp)} LBP` : '—'}</td>
+      <td style="${bad ? 'color:var(--bad);font-weight:700' : ''}">${x.status === 'closed' ? `${d.usd > 0 ? '+' : ''}${money(d.usd)} · ${d.lbp > 0 ? '+' : ''}${fmtL(d.lbp)} LBP` : '—'}</td><td>${esc(x.note || '')}</td></tr>`; }).join(''), ['Cashier', 'Opened', 'Closed', 'Net', 'Expected cash', 'Counted', 'Difference', 'Note'])}
+    <h3>Cancelled sales</h3>${tbl(voids.map(o => `<tr><td>${esc(o.receiptNo || '')}</td><td>${new Date(ms(o.createdAt)).toLocaleString()}</td><td>${money(o.total)}</td><td>${esc(o.staffName || '')}</td><td>${esc((o.void || {}).by || '')}</td><td>${esc((o.void || {}).reason || '')}</td></tr>`).join(''), ['Receipt', 'Time', 'Total', 'Cashier', 'Cancelled by', 'Reason'])}
+    <h3>Discounts given</h3>${tbl(done.filter(o => o.discount && o.discount.amount).map(o => `<tr><td>${esc(o.receiptNo || shortId(o.id))}</td><td>${esc(o.staffName || '')}</td><td>${money(o.discount.amount)}</td><td>${esc(o.discount.reason || '')}</td></tr>`).join(''), ['Receipt', 'Cashier', 'Amount', 'Reason'])}`);
+  const dl = (name, rows) => { const csv = '﻿' + rows.map(r => r.map(c => `"${String(c ?? '').replace(/"/g, '""')}"`).join(',')).join('\r\n'); const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' })); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000); };
+  $('#csvSales').onclick = () => dl(`crunchi-sales-${iso(from)}_${iso(new Date(to.getTime() - 1))}.csv`, [['date', 'time', 'receipt/order', 'channel', 'status', 'cashier', 'member', 'item', 'detail', 'qty', 'unit price', 'line total', 'sale discount', 'sale total', 'payment'],
+    ...all.filter(o => o.status === 'completed' || o.status === 'cancelled').flatMap(o => { const d = new Date(ms(o.createdAt)); return (o.items || []).map(l => [iso(d), d.toTimeString().slice(0, 5), o.receiptNo || shortId(o.id), o.source === 'pos' ? 'Counter' : 'App', o.status, o.staffName || '', o.memberId || '', l.name, l.detail || '', l.q, l.price, (l.price * l.q).toFixed(2), (o.discount && o.discount.amount) || 0, o.total, payOf(o)]); })]);
+  $('#csvShifts').onclick = () => dl(`crunchi-shifts-${iso(from)}.csv`, [['cashier', 'opened', 'closed', 'status', 'sales', 'net', 'expected usd', 'expected lbp', 'counted usd', 'counted lbp', 'diff usd', 'diff lbp', 'note'],
+    ...shifts.map(x => { const m = x.summary || { expected: {} }; return [x.staffName, new Date(ms(x.openedAt)).toLocaleString(), x.closedAt ? new Date(ms(x.closedAt)).toLocaleString() : '', x.status, m.sales ?? '', m.net ?? '', m.expected.usd ?? '', m.expected.lbp ?? '', (x.counted || {}).usd ?? '', (x.counted || {}).lbp ?? '', (x.diff || {}).usd ?? '', (x.diff || {}).lbp ?? '', x.note || '']; })]);
+  $('#view').querySelectorAll('[data-rp]').forEach(b => { b.onclick = () => { rp = { preset: b.dataset.rp }; reports(); }; });
+  $('#rpGo').onclick = () => { rp = { preset: 'custom', from: $('#rpFrom').value, to: $('#rpTo').value }; if (rp.from && rp.to) reports(); };
+}
+
 function renderOrders() {
   const card = o => `<div class="order ${o.status}"><div class="row"><b>#${shortId(o.id)} · ${esc(o.name)} · ${esc(o.memberId)}</b><span class="pill ${esc(o.status)}">${esc(STATUS[o.status])}</span></div>
   <div class="flav">${o.createdAt ? o.createdAt.toDate().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : ''} · ${esc(o.mode)}${o.address ? ' · ' + esc(o.address) : ''}${/^https:\/\/maps\.google\.com\/\?q=-?[\d.]+,-?[\d.]+$/.test(o.location || '') ? ` · <a style="color:var(--gold)" href="${esc(o.location)}" target="_blank" rel="noopener">📍 Map</a>` : ''} · <a style="color:var(--gold)" href="https://wa.me/${esc(String(o.phone).replace(/\D/g, ''))}">${esc(o.phone)}</a> · <a style="color:var(--gold)" href="https://wa.me/${esc(String(o.phone).replace(/\D/g, ''))}?text=${encodeURIComponent(`Hi ${o.name}, your Crunchi order #${shortId(o.id)} is ready!`)}">Send "ready" on WhatsApp</a></div>
@@ -291,12 +349,22 @@ function settings() {
     <label for="emPts">Bonus points for verifying email</label><input id="emPts" type="number" min="0" value="${s.emailBonusPoints ?? 10}">
     <label for="pom">Points for "Post of the month"</label><input id="pom" type="number" min="0" value="${s.postOfMonthPoints ?? 30}">
     <h3 style="margin:18px 0 0">Birthday offer</h3>${pair('sBt', 'Title', bo.title, bo.titleAr)}${pair('sBd', 'Details', bo.desc, bo.descAr, true)}`)}
+  ${box('Counter (POS)', `<p class="note">The counter screen is at <a href="pos.html" style="color:var(--gold)">pos.html</a>. Cashiers log in there with their own app account (add them under Staff below).</p>
+    <div class="two" style="margin:0;gap:12px"><div><label for="posRate">Exchange rate (LBP per $1)</label><input id="posRate" type="number" min="1" step="100" value="${esc(String((s.pos || {}).lbpRate ?? 89500))}"></div>
+    <div><label for="posRound">Round LBP to the nearest</label><input id="posRound" type="number" min="1" step="1000" value="${esc(String((s.pos || {}).roundLbp ?? 5000))}"></div></div>
+    <div class="two" style="margin:0;gap:12px"><div><label for="posDisc">Max discount a cashier can give (%)</label><input id="posDisc" type="number" min="0" max="100" value="${esc(String((s.pos || {}).maxDiscountPct ?? 20))}"></div>
+    <div><label for="posChange">Give change in</label><select id="posChange"><option value="lbp"${(s.pos || {}).changeIn !== 'mix' ? ' selected' : ''}>LBP</option><option value="mix"${(s.pos || {}).changeIn === 'mix' ? ' selected' : ''}>Whole dollars + LBP</option></select></div></div>
+    <label for="posHead">Receipt header (one line each: address, phone…)</label><textarea id="posHead" rows="3">${esc((s.pos || {}).receiptHeader ?? 'Deir Qanoun El Nahr\nWhatsApp 70 628 318 · @crunchi.lb')}</textarea>
+    <label for="posFoot">Receipt footer</label><input id="posFoot" value="${esc((s.pos || {}).receiptFooter ?? 'Thank you! Order online & earn points.')}">
+    <label class="check"><input type="checkbox" id="posCard" ${(s.pos || {}).card !== false ? 'checked' : ''}> Accept card at the counter</label>`)}
   ${box('Community & registration', `<label class="check"><input type="checkbox" id="sCom" ${s.communityEnabled !== false ? 'checked' : ''}> Show the community wall</label>
     <label class="check"><input type="checkbox" id="sApprove" ${s.communityApproval !== false ? 'checked' : ''}> Customer posts need my approval before they show</label>
     ${pair('sCt', 'Title', s.communityTitle, s.communityTitleAr)}${pair('sCi', 'Intro', s.communityIntro, s.communityIntroAr, true)}${pair('sTerms', 'Terms shown at registration', s.terms, s.termsAr, true)}`)}
   <button class="btn" id="sSave" type="button" style="margin:8px 0 24px">Save settings</button>
   ${box('Admins', `<p class="note">People who can open this panel. They must register in the app first.</p><div id="admins"></div>
     <div class="acts"><input id="aPhone" type="tel" placeholder="Their phone number" style="flex:1"><button class="btn small" id="aAdd" type="button">Add admin</button></div>`)}
+  ${box('Staff (cashiers)', `<p class="note">Cashiers can sell at the counter, give discounts up to your limit, and cancel sales in their own open shift. They can't open this admin panel. They must register in the app first.</p><div id="staffList"></div>
+    <div class="acts"><input id="stPhone" type="tel" placeholder="Their phone number" style="flex:1"><input id="stName" placeholder="Name on receipts" style="flex:1"><button class="btn small" id="stAdd" type="button">Add cashier</button></div>`)}
   ${box('Starter content', `<p class="note">Fills an empty app with the Crunchi menu (English + Arabic), builder and combos. Existing items stay.</p><button class="btn ghost small" id="seed" type="button">Load default menu</button>`)}
   </div>`);
   $('#sSave').onclick = async () => {
@@ -311,12 +379,25 @@ function settings() {
       pointsPerDollar: Number(val('sRate')) || 0, rewards: parseLines(val('sRw')).map(x => ({ label: x.name, points: x.price })),
       referral: { enabled: $('#rOn').checked, referrerPoints: Number(val('rA')) || 0, newPoints: Number(val('rB')) || 0 }, postOfMonthPoints: Number(val('pom')) || 0, emailVerifyEnabled: $('#emOn').checked, emailBonusPoints: Number(val('emPts')) || 0,
       birthdayOffer: { title: val('sBt'), titleAr: val('sBtAr'), desc: val('sBd'), descAr: val('sBdAr') },
+      pos: { lbpRate: Number(val('posRate')) || 89500, roundLbp: Number(val('posRound')) || 5000, maxDiscountPct: Math.min(100, Math.max(0, Number(val('posDisc')) || 0)), changeIn: $('#posChange').value, receiptHeader: $('#posHead').value.trim(), receiptFooter: val('posFoot'), card: $('#posCard').checked },
       communityEnabled: $('#sCom').checked, communityApproval: $('#sApprove').checked, communityTitle: val('sCt'), communityTitleAr: val('sCtAr'), communityIntro: val('sCi'), communityIntroAr: val('sCiAr'), terms: val('sTerms'), termsAr: val('sTermsAr')
     }, { merge: true });
     toast('Settings saved');
   };
   const loadAdmins = async () => { const list = (await getDocs(collection(db, 'admins'))).docs.map(d => ({ uid: d.id, ...d.data() })); $('#admins').innerHTML = list.map(a => `<div class="line"><div class="t"><b>${esc(a.name || '')}</b><small>${esc(a.phone || a.uid)}</small></div>${a.uid === auth.currentUser.uid ? '<span class="pill">You</span>' : `<button class="btn danger small" type="button" data-rmadmin="${esc(a.uid)}">Remove</button>`}</div>`).join(''); document.querySelectorAll('[data-rmadmin]').forEach(b => b.onclick = async e => { if (!confirmTwice(e.target)) return; await deleteDoc(doc(db, 'admins', b.dataset.rmadmin)); toast('Admin removed'); loadAdmins(); }); };
   loadAdmins();
+  const loadStaff = async () => {
+    const list = (await getDocs(collection(db, 'staff'))).docs.map(d => ({ uid: d.id, ...d.data() }));
+    $('#staffList').innerHTML = list.length ? list.map(a => `<div class="line"><div class="t"><b>${esc(a.name || '')}</b><small>${esc(a.phone || '')} · ${a.active === false ? 'disabled' : 'active'}</small></div><button class="btn ghost small" type="button" data-staff="${esc(a.uid)}" data-on="${a.active === false ? 1 : 0}">${a.active === false ? 'Enable' : 'Disable'}</button></div>`).join('') : '<p class="note">No cashiers yet.</p>';
+  };
+  loadStaff();
+  $('#staffList').onclick = async e => { const b = e.target.closest('[data-staff]'); if (!b) return; await updateDoc(doc(db, 'staff', b.dataset.staff), { active: b.dataset.on === '1' }); loadStaff(); };
+  $('#stAdd').onclick = async () => {
+    try { const p = normPhone(val('stPhone')); const c = (await getDocs(query(collection(db, 'customers'), where('phone', '==', p)))).docs[0];
+      if (!c) return toast('No account with this number. Ask them to register in the app first.');
+      await setDoc(doc(db, 'staff', c.id), { phone: p, name: val('stName') || c.data().name || '', active: true, addedAt: serverTimestamp() }); $('#stPhone').value = ''; $('#stName').value = ''; toast('Cashier added'); loadStaff();
+    } catch (e) { toast(errMsg(e)); }
+  };
   $('#aAdd').onclick = async () => {
     try { const p = normPhone(val('aPhone')); const c = (await getDocs(query(collection(db, 'customers'), where('phone', '==', p)))).docs[0];
       if (!c) return toast('No account with this number. Ask them to register in the app first.');

@@ -1,0 +1,423 @@
+// Crunchi counter (POS). Money rules are enforced by the database (pos_* functions); this screen only collects input.
+import { DEMO, db, fs, onAuthStateChanged, signOut, login, rpc, $, money, esc, toast, errMsg, DEFAULT_SITE, DEFAULT_BUILDER, DEFAULT_ITEMS, DEFAULT_OFFERS, offerLive } from './fb.js';
+const { doc, collection, query, where, getDoc, getDocs } = fs;
+
+/* ---------- helpers ---------- */
+const en = s => String(s || '').split(' / ')[0].trim();
+const ar = s => { const p = String(s || '').split(' / '); return (p[1] || p[0]).trim(); };
+const LS = { get: (k, d) => { try { const v = JSON.parse(localStorage.getItem(k)); return v ?? d; } catch (e) { return d; } }, set: (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} } };
+const K = { menu: 'crunchiPosMenu', queue: 'crunchiPosQueue', failed: 'crunchiPosFailed', me: 'crunchiPosMe', prefs: 'crunchiPosPrefs' };
+const r2 = n => Math.round(n * 100) / 100;
+const uuid = () => (crypto.randomUUID ? crypto.randomUUID() : 'x' + Date.now().toString(36) + Math.random().toString(36).slice(2)).toLowerCase();
+const show = id => ['sLoad', 'sLogin', 'sNoStaff', 'sOpen', 'sReg'].forEach(s => { $('#' + s).hidden = s !== id; });
+const fmtL = n => Math.round(n).toLocaleString('en-US') + ' LBP';
+const nowStr = ms => new Date(ms || Date.now()).toLocaleString('en-GB', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+
+/* ---------- state ---------- */
+let user = null, me = null, shift = null, site = DEFAULT_SITE, builder = DEFAULT_BUILDER, items = [], offers = [], tab = null;
+let tk = { lines: [], customer: null, redeem: null, discount: null, note: '' };
+let queue = LS.get(K.queue, []), failed = LS.get(K.failed, []), prefs = LS.get(K.prefs, { autoPrint: true });
+let online = navigator.onLine;
+const pos = () => site.pos || {};
+const rate = () => Number(pos().lbpRate) || 89500;
+const roundL = () => Number(pos().roundLbp) || 5000;
+const toLbpUp = usd => Math.ceil((usd * rate()) / roundL()) * roundL();
+const roundNearL = lbp => Math.round(lbp / roundL()) * roundL();
+
+/* ---------- modal ---------- */
+const openModal = html => { const box = $('#mbox'); if (!$('#modal').classList.contains('on')) { box.onclick = null; box.oninput = null; } box.innerHTML = html; $('#modal').classList.add('on'); const f = $('#mbox').querySelector('[autofocus]'); if (f) setTimeout(() => f.focus(), 30); };
+const closeModal = () => { $('#modal').classList.remove('on'); $('#mbox').onclick = null; $('#mbox').oninput = null; };
+$('#modal').addEventListener('click', e => { if (e.target.id === 'modal' || e.target.closest('[data-close]')) closeModal(); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape') closeModal(); });
+
+/* ---------- connection + offline queue ---------- */
+function renderNet() {
+  const n = queue.length;
+  $('#net').className = 'netpill' + (!online ? ' off' : n ? ' wait' : '');
+  $('#net').textContent = !online ? `● Offline${n ? ' · ' + n + ' waiting' : ''}` : n ? `⟳ Syncing ${n}` : '● Online';
+  if (failed.length) $('#net').textContent += ` · ⚠ ${failed.length}`;
+}
+function markOnline(v) { if (online !== v) { online = v; renderNet(); if (v) { flush(); loadMenu(); } } }
+window.addEventListener('online', () => markOnline(true));
+window.addEventListener('offline', () => markOnline(false));
+let flushing = false;
+async function flush() {
+  if (flushing || !queue.length) return; flushing = true;
+  try {
+    while (queue.length) {
+      try { await rpc('pos_sale', { p: queue[0] }); queue.shift(); LS.set(K.queue, queue); markOnline(true); }
+      catch (e) {
+        if (e.offline) { markOnline(false); break; }
+        failed.push({ sale: queue.shift(), error: e.message }); LS.set(K.queue, queue); LS.set(K.failed, failed);
+        toast('⚠ An offline sale could not be saved. Open Sales to see it.');
+      }
+    }
+  } finally { flushing = false; renderNet(); }
+}
+setInterval(flush, 15000);
+window.addEventListener('beforeunload', e => { if (queue.length) { e.preventDefault(); e.returnValue = ''; } });
+
+/* ---------- menu (cached for offline) ---------- */
+async function loadMenu() {
+  try {
+    const [s, b, is, os] = await Promise.all([getDoc(doc(db, 'settings', 'site')), getDoc(doc(db, 'settings', 'builder')), getDocs(collection(db, 'items')), getDocs(collection(db, 'offers'))]);
+    site = { ...DEFAULT_SITE, ...(s.exists() ? s.data() : {}) }; builder = b.exists() ? b.data() : DEFAULT_BUILDER;
+    items = is.docs.map(d => ({ id: d.id, ...d.data() })).filter(x => x.active !== false).sort((a, b2) => (a.sort ?? 0) - (b2.sort ?? 0));
+    offers = os.docs.map(d => ({ id: d.id, ...d.data() })).filter(o => o.active && (!offerLive || offerLive(o))).sort((a, b2) => (a.sort ?? 0) - (b2.sort ?? 0));
+    LS.set(K.menu, { site, builder, items, offers, at: Date.now() });
+  } catch (e) {
+    const c = LS.get(K.menu, null);
+    if (c) ({ site, builder, items, offers } = c); else if (!items.length) { items = DEFAULT_ITEMS.map((x, i) => ({ id: 'd' + i, ...x })); offers = []; }
+  }
+  if (!$('#sReg').hidden) renderReg();
+}
+setInterval(() => { if (online) loadMenu(); }, 180000);
+
+/* ---------- boot / auth ---------- */
+onAuthStateChanged(null, async u => {
+  user = u; if (!u) { me = null; shift = null; show('sLogin'); $('#who').textContent = 'POS'; $('#salesBtn').hidden = $('#shiftBtn').hidden = true; return; }
+  show('sLoad'); await loadMenu();
+  try { me = await rpc('pos_me'); LS.set(K.me, { uid: u.uid, me }); markOnline(true); }
+  catch (e) { const c = LS.get(K.me, null); if (e.offline && c && c.uid === u.uid) { me = c.me; markOnline(false); } else { toast(errMsg(e)); me = { staff: false }; } }
+  route();
+});
+function route() {
+  if (!me || !me.staff) { show('sNoStaff'); return; }
+  shift = me.shift || null;
+  $('#who').textContent = `${me.name}${me.admin ? ' (owner)' : ''}${shift ? ' · shift open' : ''}`;
+  $('#salesBtn').hidden = $('#shiftBtn').hidden = !shift;
+  if (!shift) { show('sOpen'); return; }
+  show('sReg'); renderReg(); flush();
+}
+$('#fLogin').addEventListener('submit', async e => {
+  e.preventDefault(); const b = e.submitter || $('#fLogin button'); b.disabled = true;
+  try { await login($('#lPhone').value, $('#lPw').value); } catch (err) { toast(errMsg(err)); } b.disabled = false;
+});
+document.addEventListener('click', async e => {
+  if (!e.target.closest('[data-logout]')) return;
+  if (queue.length) return toast('Wait until the offline sales are synced before logging out.');
+  closeModal(); await signOut();
+});
+$('#openBtn').addEventListener('click', async () => {
+  try {
+    $('#openBtn').disabled = true;
+    shift = await rpc('pos_open_shift', { p_opening: { usd: Number($('#oUsd').value) || 0, lbp: Number($('#oLbp').value) || 0 } });
+    me.shift = shift; LS.set(K.me, { uid: user.uid, me }); route(); toast('Shift opened');
+  } catch (e) { toast(e.offline ? 'You need internet to open a shift.' : errMsg(e)); }
+  $('#openBtn').disabled = false;
+});
+
+/* ---------- register (menu + ticket) ---------- */
+function tabs() {
+  const secs = (site.sections || []).filter(s => items.some(i => i.section === s.id)).map(s => ({ id: s.id, label: en(s.title) }));
+  if (builder && builder.enabled !== false && (builder.bases || []).length) secs.push({ id: '__build', label: '🧇 ' + en(builder.title || 'Build') });
+  if (offers.length) secs.push({ id: '__offers', label: '🏷️ Offers' });
+  return secs;
+}
+function renderReg() {
+  const ts = tabs(); if (!tab || !ts.some(x => x.id === tab)) tab = ts[0] ? ts[0].id : null;
+  $('#tabs').innerHTML = ts.map(x => `<button type="button" class="chip" data-tab="${esc(x.id)}" aria-pressed="${x.id === tab}">${esc(x.label)}</button>`).join('');
+  const img = p => p ? `<img src="${esc(p)}" alt="" loading="lazy" onerror="this.remove()">` : '';
+  if (tab === '__offers') $('#grid').innerHTML = offers.map(o => `<button type="button" class="it" data-offer="${esc(o.id)}">${img(o.photo)}<b>${esc(en(o.title))}</b><span class="pr">${money(o.price)}</span></button>`).join('');
+  else if (tab === '__build') $('#grid').innerHTML = (builder.bases || []).map((x, i) => `<button type="button" class="it" data-base="${i}">${img(x.photo)}<b>${esc(en(x.name))}</b><span class="pr">from ${money(x.price)}</span></button>`).join('');
+  else $('#grid').innerHTML = items.filter(i => i.section === tab).map(x => `<button type="button" class="it" data-item="${esc(x.id)}">${img(x.photo)}<b>${esc(en(x.name))}</b><span class="pr">${x.sizes && x.sizes.length ? 'from ' + money(Math.min(...x.sizes.map(z => z.price))) : money(x.price)}</span></button>`).join('');
+  renderTicket();
+}
+$('#tabs').addEventListener('click', e => { const b = e.target.closest('[data-tab]'); if (b) { tab = b.dataset.tab; renderReg(); } });
+
+function addLine(l) {
+  const f = tk.lines.find(x => x.name === l.name && x.detail === l.detail && x.price === l.price && !x.reward && !l.reward);
+  if (f) f.q = Math.min(99, f.q + (l.q || 1)); else tk.lines.push({ q: 1, ...l });
+  renderTicket();
+}
+$('#grid').addEventListener('click', e => {
+  const it = e.target.closest('[data-item]'), of = e.target.closest('[data-offer]'), bs = e.target.closest('[data-base]');
+  if (of) { const o = offers.find(x => x.id === of.dataset.offer); addLine({ name: en(o.title), nameAr: ar(o.title), detail: 'Offer', price: Number(o.price) || 0 }); return; }
+  if (bs) return builderPicker(+bs.dataset.base);
+  if (!it) return; const x = items.find(i => i.id === it.dataset.item);
+  if (!(x.sizes && x.sizes.length) && !(x.flavors && x.flavors.length)) { addLine({ name: en(x.name), nameAr: ar(x.name), detail: '', price: Number(x.price) || 0 }); return; }
+  itemPicker(x);
+});
+function itemPicker(x) {
+  let size = x.sizes && x.sizes.length ? (x.sizes.length > 2 ? 1 : 0) : -1, flav = x.flavors && x.flavors.length ? x.flavors[0] : '';
+  const draw = () => openModal(`<h3>${esc(en(x.name))}</h3>
+    ${size >= 0 ? `<div class="sub">Size</div><div class="chips2">${x.sizes.map((z, j) => `<button type="button" class="chip" data-sz="${j}" aria-pressed="${j === size}">${esc(en(z.label))} · ${money(z.price)}</button>`).join('')}</div>` : ''}
+    ${flav ? `<div class="sub">Flavor</div><div class="chips2">${x.flavors.map(f => `<button type="button" class="chip" data-fl="${esc(f)}" aria-pressed="${f === flav}">${esc(en(f))}</button>`).join('')}</div>` : ''}
+    <div style="display:flex;gap:8px;margin-top:12px"><button class="btn" type="button" id="pkAdd" style="flex:1">Add · ${money(size >= 0 ? x.sizes[size].price : x.price)}</button><button class="btn ghost" type="button" data-close>Cancel</button></div>`);
+  draw();
+  $('#mbox').onclick = e => {
+    const z = e.target.closest('[data-sz]'), f = e.target.closest('[data-fl]');
+    if (z) { size = +z.dataset.sz; draw(); } else if (f) { flav = f.dataset.fl; draw(); }
+    else if (e.target.id === 'pkAdd') {
+      const parts = [size >= 0 ? en(x.sizes[size].label) : '', flav ? en(flav) : ''].filter(Boolean);
+      addLine({ name: en(x.name), nameAr: ar(x.name), detail: parts.join(', '), price: Number(size >= 0 ? x.sizes[size].price : x.price) || 0 }); closeModal(); $('#mbox').onclick = null;
+    }
+  };
+}
+function builderPicker(bi) {
+  const base = builder.bases[bi]; let fl = null, fee = 0; const tops = new Set();
+  const price = () => r2(Number(base.price) + fee + [...tops].reduce((t, i) => t + Number(builder.toppings[i].price || 0), 0));
+  const draw = () => openModal(`<h3>${esc(en(base.name))}</h3>
+    ${(builder.tiers || []).map(tr => `<div class="sub">${esc(en(tr.name))} ${tr.fee ? '+' + money(tr.fee) : '· included'}</div><div class="chips2">${tr.flavors.map(f => `<button type="button" class="chip" data-bf="${esc(f)}" data-fee="${Number(tr.fee) || 0}" aria-pressed="${fl === f}">${esc(en(f))}</button>`).join('')}</div>`).join('')}
+    ${(builder.toppings || []).length ? `<div class="sub">Toppings</div><div class="chips2">${builder.toppings.map((t, i) => `<button type="button" class="chip" data-bt="${i}" aria-pressed="${tops.has(i)}">${esc(en(t.name))} +${money(t.price)}</button>`).join('')}</div>` : ''}
+    <div style="display:flex;gap:8px;margin-top:12px"><button class="btn" type="button" id="bkAdd" style="flex:1">Add · ${money(price())}</button><button class="btn ghost" type="button" data-close>Cancel</button></div>`);
+  draw();
+  $('#mbox').onclick = e => {
+    const f = e.target.closest('[data-bf]'), t = e.target.closest('[data-bt]');
+    if (f) { fl = f.dataset.bf; fee = Number(f.dataset.fee) || 0; draw(); }
+    else if (t) { const i = +t.dataset.bt; tops.has(i) ? tops.delete(i) : tops.add(i); draw(); }
+    else if (e.target.id === 'bkAdd') {
+      if ((builder.tiers || []).length && !fl) return toast('Pick a flavor');
+      const parts = [fl ? en(fl) : '', ...[...tops].map(i => '+' + en(builder.toppings[i].name))].filter(Boolean);
+      addLine({ name: en(base.name), nameAr: ar(base.name), detail: parts.join(', '), price: price() }); closeModal(); $('#mbox').onclick = null;
+    }
+  };
+}
+
+/* ---------- ticket ---------- */
+const subtotal = () => r2(tk.lines.reduce((t, l) => t + l.price * l.q, 0));
+const discAmt = () => { const d = tk.discount, s = subtotal(); if (!d || !(d.value > 0)) return 0; return d.type === 'pct' ? r2(s * Math.min(d.value, 100) / 100) : Math.min(r2(d.value), s); };
+const total = () => r2(subtotal() - discAmt());
+function renderTicket() {
+  const c = tk.customer;
+  $('#memberBox').innerHTML = c
+    ? `<div class="memb">⭐ <span><b>${esc(c.name)}</b> · ${esc(c.memberId)}<br><small>${c.points} pts${tk.redeem ? ` · redeeming ${tk.redeem.points}` : ''}</small></span>${(site.rewards || []).some(r => r.points <= c.points) && !tk.redeem ? '<button class="btn ghost small" type="button" id="rwBtn">🎁 Reward</button>' : ''}<button class="btn ghost small x" type="button" id="mClear" aria-label="Remove member">✕</button></div>`
+    : `<form class="mrow" id="mForm"><input id="mq" placeholder="Member ID, phone or scan QR" autocomplete="off"><button class="btn ghost small" type="submit">Find</button></form>`;
+  $('#lines').innerHTML = tk.lines.length ? tk.lines.map((l, i) => `<div class="ln"><div><b>${esc(l.name)}</b>${l.detail ? `<small>${esc(l.detail)}</small>` : ''}${tk.note && i === 0 ? '' : ''}</div>
+    <div class="qty">${l.reward ? '<span>1</span>' : `<button type="button" data-dec="${i}" aria-label="Less">−</button><span>${l.q}</span><button type="button" data-inc="${i}" aria-label="More">+</button>`}</div><b>${l.reward ? 'FREE' : money(l.price * l.q)}</b></div>`).join('')
+    + (tk.note ? `<div class="sub" style="margin-top:6px">📝 ${esc(tk.note)}</div>` : '')
+    : '<div class="empty" style="margin-top:20px">Tap items to start a sale.</div>';
+  const d = discAmt(), t = total();
+  $('#tot').innerHTML = `<div class="row"><span>Subtotal</span><span>${money(subtotal())}</span></div>
+    ${d ? `<div class="row"><span>Discount${tk.discount.type === 'pct' ? ' ' + tk.discount.value + '%' : ''} <small>(${esc(tk.discount.reason)})</small></span><span>−${money(d)}</span></div>` : ''}
+    <div class="row" style="align-items:baseline"><span>Total</span><span class="big">${money(t)}</span></div>
+    <div class="row"><small>${fmtL(toLbpUp(t))}</small><small>rate ${rate().toLocaleString('en-US')}</small></div>`;
+  const empty = !tk.lines.length; ['#payCash', '#payWhish', '#payCard'].forEach(s => { $(s).disabled = empty; });
+  $('#payWhish').hidden = !(site.payments || {}).whish && !(site.pos || {}).whish;
+  $('#payCard').hidden = pos().card === false;
+}
+$('#lines').addEventListener('click', e => {
+  const inc = e.target.closest('[data-inc]'), dec = e.target.closest('[data-dec]');
+  if (inc) { const l = tk.lines[+inc.dataset.inc]; l.q = Math.min(99, l.q + 1); }
+  if (dec) { const i = +dec.dataset.dec; tk.lines[i].q--; if (tk.lines[i].q <= 0) tk.lines.splice(i, 1); }
+  renderTicket();
+});
+$('#clearBtn').addEventListener('click', () => { if (!tk.lines.length && !tk.customer) return; if (confirmClear()) { resetTicket(); } });
+const confirmClear = () => window.confirm('Clear this sale?');
+function resetTicket() { tk = { lines: [], customer: null, redeem: null, discount: null, note: '' }; renderTicket(); }
+
+// member
+$('#memberBox').addEventListener('submit', async e => {
+  e.preventDefault(); const q = $('#mq').value.trim(); if (!q) return;
+  try { const c = await rpc('pos_find_customer', { p_q: q }); if (!c) return toast('No member found'); tk.customer = c; renderTicket(); toast(`⭐ ${c.name} · ${c.points} pts`); }
+  catch (err) { toast(err.offline ? 'Member lookup needs internet. You can sell without a member.' : errMsg(err)); }
+});
+$('#memberBox').addEventListener('click', e => {
+  if (e.target.id === 'mClear') { tk.lines = tk.lines.filter(l => !l.reward); tk.customer = null; tk.redeem = null; renderTicket(); }
+  if (e.target.id === 'rwBtn') {
+    const rs = (site.rewards || []).filter(r => r.points <= tk.customer.points);
+    openModal(`<h3>Redeem a reward</h3><p class="sub">${esc(tk.customer.name)} has ${tk.customer.points} points.</p><div class="chips2">${rs.map((r, i) => `<button type="button" class="chip" data-rw="${i}">🎁 ${esc(en(r.label))} · ${r.points} pts</button>`).join('')}</div><button class="btn ghost" type="button" data-close>Cancel</button>`);
+    $('#mbox').onclick = ev => { const b = ev.target.closest('[data-rw]'); if (!b) return; const r = rs[+b.dataset.rw];
+      tk.redeem = { label: r.label, points: r.points }; tk.lines.push({ name: '🎁 ' + en(r.label), nameAr: ar(r.label), detail: `Reward · ${r.points} pts`, price: 0, q: 1, reward: true });
+      closeModal(); $('#mbox').onclick = null; renderTicket(); };
+  }
+});
+// discount + note
+$('#discBtn').addEventListener('click', () => {
+  const d = tk.discount || { type: 'pct', value: 0, reason: '' }, maxp = pos().maxDiscountPct ?? 20;
+  openModal(`<h3>Discount</h3>${me.admin ? '' : `<p class="sub">Up to ${maxp}% without the owner.</p>`}
+    <div class="chips2"><button type="button" class="chip" data-dt="pct" aria-pressed="${d.type === 'pct'}">%</button><button type="button" class="chip" data-dt="amt" aria-pressed="${d.type === 'amt'}">$ amount</button>
+    ${[5, 10, 15, 20].map(v => `<button type="button" class="chip" data-dq="${v}">${v}%</button>`).join('')}</div>
+    <label for="dVal">Value</label><input id="dVal" type="number" min="0" step="0.5" value="${d.value || ''}" autofocus>
+    <label for="dWhy">Reason (required)</label><input id="dWhy" maxlength="120" value="${esc(d.reason)}" placeholder="e.g. Regular customer, staff meal">
+    <div style="display:flex;gap:8px;margin-top:12px"><button class="btn" type="button" id="dOk" style="flex:1">Apply</button><button class="btn ghost" type="button" id="dOff">Remove</button></div>`);
+  let type = d.type;
+  $('#mbox').onclick = e => {
+    const t = e.target.closest('[data-dt]'), q = e.target.closest('[data-dq]');
+    if (t) { type = t.dataset.dt; $('#mbox').querySelectorAll('[data-dt]').forEach(b => b.setAttribute('aria-pressed', b.dataset.dt === type)); }
+    if (q) { type = 'pct'; $('#dVal').value = q.dataset.dq; $('#mbox').querySelectorAll('[data-dt]').forEach(b => b.setAttribute('aria-pressed', b.dataset.dt === 'pct')); }
+    if (e.target.id === 'dOff') { tk.discount = null; closeModal(); renderTicket(); }
+    if (e.target.id === 'dOk') {
+      const value = Number($('#dVal').value) || 0, reason = $('#dWhy').value.trim();
+      if (value <= 0) return toast('Enter a discount');
+      if (!reason) return toast('Write a reason for the discount');
+      const amt = type === 'pct' ? subtotal() * Math.min(value, 100) / 100 : value;
+      if (!me.admin && amt > subtotal() * maxp / 100 + 0.001) return toast(`Above ${maxp}% needs the owner`);
+      tk.discount = { type, value, reason }; closeModal(); $('#mbox').onclick = null; renderTicket();
+    }
+  };
+});
+$('#noteBtn').addEventListener('click', () => {
+  openModal(`<h3>Note</h3><input id="nTxt" maxlength="200" value="${esc(tk.note)}" placeholder="e.g. table 3, no nuts" autofocus><div style="display:flex;gap:8px;margin-top:12px"><button class="btn" type="button" id="nOk" style="flex:1">Save</button><button class="btn ghost" type="button" data-close>Cancel</button></div>`);
+  $('#nOk').onclick = () => { tk.note = $('#nTxt').value.trim(); closeModal(); renderTicket(); };
+});
+
+/* ---------- payment ---------- */
+$('#payCash').addEventListener('click', () => cashModal());
+$('#payWhish').addEventListener('click', () => refModal('whish'));
+$('#payCard').addEventListener('click', () => refModal('card'));
+function refModal(method) {
+  const t = total();
+  openModal(`<h3>${method === 'whish' ? 'Whish' : 'Card'} payment</h3><div class="due"><span>Total</span><b>${money(t)}</b></div>
+    <label for="pRef">Reference (optional)</label><input id="pRef" maxlength="60" placeholder="${method === 'whish' ? 'Whish transfer ref' : 'Card slip / last 4'}">
+    <div style="display:flex;gap:8px;margin-top:12px"><button class="btn" type="button" id="pOk" style="flex:1">Complete sale</button><button class="btn ghost" type="button" data-close>Cancel</button></div>`);
+  $('#pOk').onclick = () => complete({ method, ref: $('#pRef').value.trim(), rate: rate() });
+}
+function cashModal() {
+  const t = total(), dueL = toLbpUp(t); let mode = pos().changeIn === 'mix' ? 'mix' : 'lbp';
+  openModal(`<h3>Cash</h3><div class="due"><span>Total</span><span><b>${money(t)}</b> &nbsp;·&nbsp; <b>${fmtL(dueL)}</b></span></div>
+    <div class="two"><div><label for="cUsd">Received USD</label><input id="cUsd" type="number" min="0" step="1" inputmode="decimal" autofocus></div>
+    <div><label for="cLbp">Received LBP</label><input id="cLbp" type="number" min="0" step="1000" inputmode="numeric"></div></div>
+    <div class="keys"><button type="button" data-ex="usd">Exact $</button><button type="button" data-ex="lbp">Exact LBP</button><button type="button" data-au="5">+$5</button><button type="button" data-au="10">+$10</button>
+    <button type="button" data-au="20">+$20</button><button type="button" data-au="50">+$50</button><button type="button" data-al="500000">+500k</button><button type="button" data-al="1000000">+1M</button></div>
+    <div class="chips2"><span class="sub" style="align-self:center">Change in:</span><button type="button" class="chip" data-cm="lbp">LBP</button><button type="button" class="chip" data-cm="mix">USD + LBP</button><button type="button" class="chip" id="cClr">Clear</button></div>
+    <div class="chg" id="chg"></div>
+    <div style="display:flex;gap:8px"><button class="btn" type="button" id="cOk" style="flex:1">Complete sale</button><button class="btn ghost" type="button" data-close>Cancel</button></div>`);
+  const calc = () => {
+    const u = Number($('#cUsd').value) || 0, l = Number($('#cLbp').value) || 0, paid = u + l / rate(), ch = r2(paid - t);
+    let out = { usd: 0, lbp: 0 };
+    if (ch > 0.004) { if (mode === 'mix') { out.usd = Math.floor(ch); out.lbp = roundNearL((ch - out.usd) * rate()); } else out.lbp = roundNearL(ch * rate()); }
+    const short = paid < t - 0.01;
+    $('#chg').className = 'chg' + (short ? ' bad' : '');
+    $('#chg').textContent = !u && !l ? 'Enter the cash received' : short ? `Still due: ${money(t - paid)} · ${fmtL(toLbpUp(t - paid))}` : `Change: ${out.usd ? '$' + out.usd + (out.lbp ? ' + ' : '') : ''}${out.lbp || !out.usd ? fmtL(out.lbp) : ''}`;
+    $('#mbox').querySelectorAll('[data-cm]').forEach(b => b.setAttribute('aria-pressed', b.dataset.cm === mode));
+    $('#cOk').disabled = (!u && !l) || short;
+    return { cashIn: { usd: u, lbp: l }, changeOut: out };
+  };
+  calc();
+  $('#mbox').oninput = calc;
+  $('#mbox').onclick = e => {
+    const b = e.target;
+    if (b.dataset.ex === 'usd') { $('#cUsd').value = t; $('#cLbp').value = ''; }
+    if (b.dataset.ex === 'lbp') { $('#cLbp').value = dueL; $('#cUsd').value = ''; }
+    if (b.dataset.au) $('#cUsd').value = (Number($('#cUsd').value) || 0) + Number(b.dataset.au);
+    if (b.dataset.al) $('#cLbp').value = (Number($('#cLbp').value) || 0) + Number(b.dataset.al);
+    if (b.dataset.cm) mode = b.dataset.cm;
+    if (b.id === 'cClr') { $('#cUsd').value = ''; $('#cLbp').value = ''; }
+    if (b.id === 'cOk') { const c = calc(); return complete({ method: 'cash', rate: rate(), ...c }); }
+    calc();
+  };
+}
+
+let busy = false, lastReceipt = null;
+async function complete(payment) {
+  if (busy) return; busy = true;
+  const sale = { id: uuid(), shiftId: shift.id, at: Date.now(), items: tk.lines.map(l => ({ name: l.name, nameAr: l.nameAr || '', detail: l.detail || '', price: r2(l.price), q: l.q })),
+    discount: tk.discount ? { type: tk.discount.type, value: tk.discount.value, reason: tk.discount.reason } : null,
+    customerUid: tk.customer ? tk.customer.uid : '', redeem: tk.redeem, payment, note: tk.note };
+  const view = { ...sale, subtotal: subtotal(), discountAmt: discAmt(), total: total(), staffName: me.name, customer: tk.customer };
+  let res = null;
+  try { res = await rpc('pos_sale', { p: sale }); markOnline(true); }
+  catch (e) {
+    if (!e.offline) { busy = false; return toast(errMsg(e)); }
+    markOnline(false); queue.push({ ...sale, offline: true }); LS.set(K.queue, queue); renderNet();
+  }
+  busy = false;
+  lastReceipt = { ...view, receiptNo: res ? res.receiptNo : 'OFFLINE-' + sale.id.slice(0, 6).toUpperCase(), pointsGiven: res ? res.pointsGiven : null, customerPoints: res ? res.customerPoints : null, offline: !res };
+  resetTicket(); closeModal();
+  if (prefs.autoPrint) printReceipt(lastReceipt);
+  const ch = payment.changeOut;
+  openModal(`<h3>✓ Sale complete</h3><p class="sub">${esc(lastReceipt.receiptNo)} · ${money(lastReceipt.total)}${lastReceipt.offline ? ' · saved offline, will sync automatically' : ''}</p>
+    ${payment.method === 'cash' && (ch.usd || ch.lbp) ? `<div class="due"><span>Give change</span><b>${ch.usd ? '$' + ch.usd + (ch.lbp ? ' + ' : '') : ''}${ch.lbp ? fmtL(ch.lbp) : ''}</b></div>` : ''}
+    ${lastReceipt.customer && res ? `<p>⭐ ${esc(lastReceipt.customer.name)}: +${res.pointsGiven} points · balance ${res.customerPoints}</p>` : ''}
+    <div style="display:flex;gap:8px;margin-top:12px"><button class="btn" type="button" data-close style="flex:1">New sale</button><button class="btn ghost" type="button" id="rePrint">🖨 Print receipt</button></div>`);
+  $('#rePrint').onclick = () => printReceipt(lastReceipt);
+}
+
+/* ---------- receipts ---------- */
+function receiptHTML(r) {
+  const p = r.payment || {}, pa = pos(), L = (a, b) => `<div class="r"><span>${a}</span><span>${b}</span></div>`;
+  const disc = r.discountAmt ?? (r.discount && r.discount.amount) ?? 0;
+  return `<div class="c"><h1>${esc(site.shopName || 'Crunchi')}</h1>${(pa.receiptHeader || '').split('\n').filter(Boolean).map(x => `<div>${esc(x)}</div>`).join('')}</div><hr>
+    ${L('Receipt', esc(r.receiptNo))}${L('Date', nowStr(r.at))}${L('Cashier', esc(r.staffName || ''))}${r.customer ? L('Member', esc(r.customer.memberId || r.customer.name || '')) : ''}<hr>
+    ${r.items.map(l => `<div>${l.q} x ${esc(l.name)}</div>${l.detail ? `<div style="padding-left:10px">${esc(l.detail)}</div>` : ''}<div class="r"><span></span><span>${l.price ? money(l.price * l.q) : 'FREE'}</span></div>`).join('')}<hr>
+    ${L('Subtotal', money(r.subtotal))}${disc ? L('Discount', '-' + money(disc)) : ''}<div class="r bigp"><span>TOTAL</span><span>${money(r.total)}</span></div>
+    ${L('', fmtL(Math.ceil((r.total * (p.rate || rate())) / roundL()) * roundL()))}${L('Rate', (p.rate || rate()).toLocaleString('en-US'))}<hr>
+    ${L('Paid by', p.method === 'cash' ? 'Cash' : p.method === 'whish' ? 'Whish' : 'Card')}
+    ${p.method === 'cash' ? `${p.cashIn.usd ? L('Received USD', money(p.cashIn.usd)) : ''}${p.cashIn.lbp ? L('Received LBP', fmtL(p.cashIn.lbp)) : ''}${p.changeOut.usd ? L('Change USD', money(p.changeOut.usd)) : ''}${p.changeOut.lbp ? L('Change LBP', fmtL(p.changeOut.lbp)) : ''}` : p.ref ? L('Ref', esc(p.ref)) : ''}
+    ${r.customer && r.pointsGiven != null ? `<hr>${L('Points earned', '+' + r.pointsGiven)}${L('Points balance', r.customerPoints)}` : r.customer ? '<hr><div>Points will be added when synced.</div>' : ''}
+    ${r.note ? `<hr><div>Note: ${esc(r.note)}</div>` : ''}<hr>
+    <div class="c">${esc(pa.receiptFooter || 'Thank you! Order online & earn points.')}</div>${r.offline ? '<div class="c">(saved offline)</div>' : ''}<br>`;
+}
+function printHTML(html) { $('#receipt').innerHTML = html; setTimeout(() => window.print(), 30); }
+const printReceipt = r => printHTML(receiptHTML(r));
+
+/* ---------- sales list (this shift) ---------- */
+$('#salesBtn').addEventListener('click', salesPanel);
+async function salesPanel() {
+  openModal('<h3>Sales this shift</h3><div class="empty">Loading…</div>');
+  let list = [];
+  try { list = (await getDocs(query(collection(db, 'orders'), where('shiftId', '==', shift.id)))).docs.map(d => ({ id: d.id, ...d.data() })).sort((a, b) => (b.createdAt ? b.createdAt.toMillis() : 0) - (a.createdAt ? a.createdAt.toMillis() : 0)); }
+  catch (e) { /* offline: show the queue only */ }
+  const row = (o, extra) => `<div class="ln"><div><b>${esc(o.receiptNo || 'Waiting to sync')}</b> · ${money(o.total ?? r2(o.items.reduce((t, l) => t + l.price * l.q, 0)))} · ${esc((o.payment || {}).method || '')}${o.name && o.name !== 'Walk-in' ? ' · ⭐ ' + esc(o.name) : ''}
+    <small>${o.createdAt ? nowStr(o.createdAt.toMillis()) : nowStr(o.at)} · ${o.items.map(l => l.q + '× ' + esc(l.name)).join(', ')}${o.status === 'cancelled' ? ` · <b style="color:var(--bad)">CANCELLED</b> (${esc((o.void || {}).reason || '')})` : ''}</small></div><div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end">${extra}</div></div>`;
+  $('#mbox').innerHTML = `<div style="display:flex;justify-content:space-between;align-items:center"><h3>Sales this shift</h3><button class="btn ghost small" type="button" data-close>Close</button></div>
+    ${failed.length ? `<div class="warn"><b>${failed.length} offline sale(s) could not be saved.</b> Show this to the owner.${failed.map((f, i) => `<div style="margin-top:6px">${money(r2(f.sale.items.reduce((t, l) => t + l.price * l.q, 0)))} · ${nowStr(f.sale.at)} · ${esc(f.error)} <button class="btn ghost small" type="button" data-fretry="${i}">Retry</button></div>`).join('')}</div>` : ''}
+    ${queue.length ? `<p class="sub">${queue.length} sale(s) waiting for internet:</p><div class="slist">${queue.map(q => row(q, '')).join('')}</div>` : ''}
+    <div class="slist">${list.length ? list.map(o => row(o, `<button class="btn ghost small" type="button" data-rp="${esc(o.id)}">🖨</button>${o.status === 'completed' ? `<button class="btn ghost small" type="button" data-void="${esc(o.id)}">Cancel</button>` : ''}`)).join('') : (queue.length ? '' : '<div class="empty">No sales yet.</div>')}</div>`;
+  $('#mbox').onclick = async e => {
+    const rp = e.target.closest('[data-rp]'), vd = e.target.closest('[data-void]'), fr = e.target.closest('[data-fretry]');
+    if (rp) { const o = list.find(x => x.id === rp.dataset.rp); printReceipt({ ...o, at: o.createdAt ? o.createdAt.toMillis() : Date.now(), customer: o.uid ? { name: o.name, memberId: o.memberId } : null, customerPoints: '—' }); }
+    if (vd) {
+      const why = window.prompt('Why is this sale cancelled?'); if (!why || !why.trim()) return;
+      try { await rpc('pos_void', { p_id: vd.dataset.void, p_reason: why.trim() }); toast('Sale cancelled'); salesPanel(); } catch (err) { toast(err.offline ? 'Cancelling needs internet.' : errMsg(err)); }
+    }
+    if (fr) { const f = failed.splice(+fr.dataset.fretry, 1)[0]; LS.set(K.failed, failed); queue.push(f.sale); LS.set(K.queue, queue); await flush(); salesPanel(); }
+  };
+}
+
+/* ---------- shift close (cash-up) ---------- */
+$('#shiftBtn').addEventListener('click', shiftPanel);
+async function shiftPanel() {
+  openModal('<h3>Shift</h3><div class="empty">Loading…</div>');
+  if (queue.length) { await flush(); if (queue.length) { $('#mbox').innerHTML = `<h3>Shift</h3><div class="warn">${queue.length} sale(s) are waiting for internet. Connect to close the shift.</div><button class="btn ghost" type="button" data-close>OK</button>`; return; } }
+  let s;
+  try { s = await rpc('pos_shift_summary', { p_id: shift.id }); } catch (e) { $('#mbox').innerHTML = `<h3>Shift</h3><div class="warn">${e.offline ? 'You need internet to see the shift totals.' : esc(errMsg(e))}</div><button class="btn ghost" type="button" data-close>OK</button>`; return; }
+  const m = s.summary, by = m.byMethod || {};
+  $('#mbox').innerHTML = `<div style="display:flex;justify-content:space-between;align-items:center"><h3>Shift · ${esc(s.staffName)}</h3><button class="btn ghost small" type="button" data-close>Close</button></div>
+    <p class="sub">Opened ${nowStr(s.openedAt && (s.openedAt._ts || (s.openedAt.toMillis && s.openedAt.toMillis())))}</p>
+    <div class="sum"><span>Sales</span><b>${m.sales}</b><span>Gross</span><b>${money(m.gross)}</b><span>Discounts</span><b>−${money(m.discounts)}</b><span>Net sales</span><b>${money(m.net)}</b>
+    ${['cash', 'whish', 'card'].map(k => `<span>· ${k[0].toUpperCase() + k.slice(1)}</span><b>${money((by[k] || {}).total || 0)} (${(by[k] || {}).count || 0})</b>`).join('')}
+    <span>Cancelled</span><b>${m.voids} · ${money(m.voidTotal)}</b></div>
+    <div class="due"><span>Cash expected in drawer</span><span><b>${money(m.expected.usd)}</b> + <b>${fmtL(m.expected.lbp)}</b></span></div>
+    <div class="two"><div><label for="kUsd">Counted USD</label><input id="kUsd" type="number" min="0" step="1" inputmode="decimal"></div><div><label for="kLbp">Counted LBP</label><input id="kLbp" type="number" min="0" step="1000" inputmode="numeric"></div></div>
+    <label for="kNote">Note (optional)</label><input id="kNote" maxlength="300">
+    <div style="display:flex;gap:8px;margin-top:12px;flex-wrap:wrap"><button class="btn" type="button" id="kClose" style="flex:1">Close shift & print report</button><button class="btn ghost" type="button" id="kPrint">🖨 Print X report</button></div>`;
+  $('#kPrint').onclick = () => printHTML(shiftReportHTML({ ...s, summary: m }, false));
+  $('#kClose').onclick = async () => {
+    if ($('#kUsd').value === '' || $('#kLbp').value === '') return toast('Count the drawer: enter USD and LBP (0 if none)');
+    if (!window.confirm('Close this shift? You will need to open a new one to sell.')) return;
+    try {
+      const done = await rpc('pos_close_shift', { p_id: shift.id, p_counted: { usd: Number($('#kUsd').value) || 0, lbp: Number($('#kLbp').value) || 0 }, p_note: $('#kNote').value.trim() });
+      printHTML(shiftReportHTML(done, true));
+      const dU = done.diff.usd, dL = done.diff.lbp;
+      openModal(`<h3>Shift closed</h3><div class="sum"><span>Difference USD</span><b style="color:${Math.abs(dU) < 0.01 ? 'inherit' : 'var(--bad)'}">${dU > 0 ? '+' : ''}${money(dU)}</b><span>Difference LBP</span><b style="color:${dL === 0 ? 'inherit' : 'var(--bad)'}">${dL > 0 ? '+' : ''}${fmtL(dL)}</b></div><button class="btn" type="button" data-close>OK</button>`);
+      shift = null; me.shift = null; LS.set(K.me, { uid: user.uid, me }); route();
+    } catch (e) { toast(e.offline ? 'You need internet to close the shift.' : errMsg(e)); }
+  };
+}
+function shiftReportHTML(s, final) {
+  const m = s.summary, by = m.byMethod || {}, L = (a, b) => `<div class="r"><span>${a}</span><span>${b}</span></div>`, ts = v => v && (v._ts || (v.toMillis && v.toMillis()));
+  return `<div class="c"><h1>${esc(site.shopName || 'Crunchi')}</h1><div>${final ? 'Z REPORT · SHIFT CLOSED' : 'X REPORT · SHIFT OPEN'}</div></div><hr>
+    ${L('Cashier', esc(s.staffName))}${L('Opened', nowStr(ts(s.openedAt)))}${final ? L('Closed', nowStr(ts(s.closedAt))) : L('Printed', nowStr())}<hr>
+    ${L('Sales', m.sales)}${L('Gross', money(m.gross))}${L('Discounts', '-' + money(m.discounts))}<div class="r bigp"><span>NET</span><span>${money(m.net)}</span></div>
+    ${['cash', 'whish', 'card'].map(k => L(k.toUpperCase(), `${money((by[k] || {}).total || 0)} (${(by[k] || {}).count || 0})`)).join('')}${L('Cancelled', `${m.voids} / ${money(m.voidTotal)}`)}<hr>
+    ${L('Opening USD', money((s.opening || {}).usd || 0))}${L('Opening LBP', fmtL((s.opening || {}).lbp || 0))}${L('Cash in USD', money(m.cashIn.usd))}${L('Cash in LBP', fmtL(m.cashIn.lbp))}
+    ${L('Change out USD', money(m.changeOut.usd))}${L('Change out LBP', fmtL(m.changeOut.lbp))}<hr>${L('Expected USD', money(m.expected.usd))}${L('Expected LBP', fmtL(m.expected.lbp))}
+    ${final ? `${L('Counted USD', money(s.counted.usd))}${L('Counted LBP', fmtL(s.counted.lbp))}<div class="r bigp"><span>Diff USD</span><span>${money(s.diff.usd)}</span></div><div class="r bigp"><span>Diff LBP</span><span>${fmtL(s.diff.lbp)}</span></div>${s.note ? `<div>Note: ${esc(s.note)}</div>` : ''}` : ''}<br>`;
+}
+
+/* ---------- more menu ---------- */
+$('#moreBtn').addEventListener('click', () => {
+  openModal(`<h3>Counter</h3>
+    <label class="check" style="display:flex;gap:10px;align-items:center;margin:8px 0"><input type="checkbox" id="pAuto" ${prefs.autoPrint ? 'checked' : ''}> Print receipt automatically after each sale</label>
+    <p class="sub">Exchange rate: ${rate().toLocaleString('en-US')} LBP per $1 · LBP rounded to ${roundL().toLocaleString('en-US')}. The owner changes these in Admin → Settings → Counter.</p>
+    ${lastReceipt ? '<button class="btn ghost" type="button" id="pLast">🖨 Reprint last receipt</button>' : ''}
+    ${DEMO ? '<p class="sub">Demo mode: sales are stored on this device only.</p>' : ''}
+    <div style="display:flex;gap:8px;margin-top:14px;flex-wrap:wrap">${user ? '<button class="btn ghost" type="button" data-logout>Log out</button>' : ''}<a class="btn ghost" href="admin.html">Admin</a><button class="btn" type="button" data-close>Done</button></div>`);
+  $('#pAuto').onchange = () => { prefs.autoPrint = $('#pAuto').checked; LS.set(K.prefs, prefs); };
+  if ($('#pLast')) $('#pLast').onclick = () => printReceipt(lastReceipt);
+});
+
+try { if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {}); } catch (e) {}
+renderNet();
