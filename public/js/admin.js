@@ -6,7 +6,7 @@ const { doc, collection, onSnapshot, query, where, orderBy, limit, getDocs, getD
 let me = null, posts = [], pendingPosts = [];
 
 const TABS = [['dash', 'Dashboard'], ['reports', 'Reports'], ['orders', 'Orders'], ['menu', 'Menu'], ['offers', 'Offers'], ['stock', 'Stock'], ['expenses', 'Expenses'], ['community', 'Community'], ['customers', 'Customers'], ['settings', 'Settings']];
-let tab = (location.hash.slice(1).match(/^(dash|reports|orders|menu|offers|stock|expenses|community|customers|settings)$/) || [])[0] || 'orders', site = {}, builder = {}, items = [], offers = [], live = [], customers = [];
+let tab = (location.hash.slice(1).match(/^(dash|reports|orders|menu|offers|stock|expenses|community|customers|settings)$/) || [])[0] || 'dash', site = {}, builder = {}, items = [], offers = [], live = [], customers = [];
 const subs = [];
 
 /* ---------- login ---------- */
@@ -72,24 +72,91 @@ document.addEventListener('click', async e => {
 try { if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {}); } catch (e) {}
 
 /* ---------- dashboard ---------- */
-async function dash() {
-  V('<h2>Dashboard</h2><p class="sub">Last 7 days.</p><div class="empty">Loading…</div>');
-  const since = new Date(); since.setHours(0, 0, 0, 0); since.setDate(since.getDate() - 6);
-  const [snap, cc] = await Promise.all([getDocs(query(collection(db, 'orders'), where('createdAt', '>=', Timestamp.fromDate(since)))), getCountFromServer(collection(db, 'customers'))]);
-  if (tab !== 'dash') return;
-  const os = snap.docs.map(d => d.data()).filter(o => o.status !== 'cancelled');
-  const today = new Date(); today.setHours(0, 0, 0, 0);
-  const td = os.filter(o => o.createdAt && o.createdAt.toDate() >= today);
-  const rev = a => a.reduce((s, o) => s + (o.total || 0), 0);
-  const top = {}; os.forEach(o => o.items.forEach(x => { const k = x.name.split(' · ')[0]; top[k] = (top[k] || 0) + x.q; }));
-  const topList = Object.entries(top).sort((a, b) => b[1] - a[1]).slice(0, 8); const max = topList[0]?.[1] || 1;
-  const days = [...Array(7)].map((_, i) => { const d = new Date(since); d.setDate(d.getDate() + i); const n = new Date(d); n.setDate(n.getDate() + 1); return [d.toLocaleDateString(undefined, { weekday: 'short' }), rev(os.filter(o => o.createdAt && o.createdAt.toDate() >= d && o.createdAt.toDate() < n))]; });
-  const dmax = Math.max(1, ...days.map(d => d[1]));
-  V(`<h2>Dashboard</h2><p class="sub">Last 7 days, cancelled orders excluded.</p>
-  <div class="stats" style="margin-top:16px"><div class="stat">Today's orders<b>${td.length}</b></div><div class="stat">Today's sales<b>${money(rev(td))}</b></div><div class="stat">7-day sales<b>${money(rev(os))}</b></div><div class="stat">Average order<b>${money(os.length ? rev(os) / os.length : 0)}</b></div><div class="stat">Members<b>${cc.data().count}</b></div></div>
-  <div class="two"><div><h3>Sales by day</h3>${days.map(d => `<div style="display:grid;grid-template-columns:48px minmax(0,1fr) 80px;gap:10px;align-items:center;margin:6px 0"><span>${d[0]}</span><div class="bar" style="margin:0;background:var(--card)"><i style="width:${(d[1] / dmax) * 100}%;background:var(--gold)"></i></div><span style="text-align:right">${money(d[1])}</span></div>`).join('')}</div>
-  <div><h3>Top items</h3>${topList.length ? topList.map(([k, q]) => `<div style="display:grid;grid-template-columns:minmax(0,1fr) 40px;gap:10px;margin:6px 0"><div><div>${esc(k)}</div><div class="bar" style="margin:2px 0 0;background:var(--card)"><i style="width:${(q / max) * 100}%;background:var(--gold)"></i></div></div><b style="text-align:right">${q}</b></div>`).join('') : '<div class="empty">No orders yet.</div>'}</div></div>`);
+/* Sales dashboard: live KPIs vs previous period, trend, channel, payment, top items, open shifts. Colors validated (dataviz) on #0E3B2C. */
+const C1 = '#C2930C', C2 = '#4F95DD', C3 = '#D06A97', CPREV = '#9FB5AA';
+let dashP = 'today', dashTimer = null, dashBusy = false;
+const PERIODS = [['today', 'Today'], ['yesterday', 'Yesterday'], ['7', 'Last 7 days'], ['30', 'Last 30 days'], ['month', 'This month']];
+function dashRange() {
+  const d0 = new Date(); d0.setHours(0, 0, 0, 0); const add = (d, n) => { const x = new Date(d); x.setDate(x.getDate() + n); return x; };
+  if (dashP === 'today') return { from: d0, to: add(d0, 1), pFrom: add(d0, -1), pTo: d0, hourly: true };
+  if (dashP === 'yesterday') return { from: add(d0, -1), to: d0, pFrom: add(d0, -2), pTo: add(d0, -1), hourly: true };
+  if (dashP === 'month') { const f = new Date(d0.getFullYear(), d0.getMonth(), 1), n = Math.round((add(d0, 1) - f) / 864e5); return { from: f, to: add(d0, 1), pFrom: new Date(f.getFullYear(), f.getMonth() - 1, 1), pTo: add(new Date(f.getFullYear(), f.getMonth() - 1, 1), n), hourly: false }; }
+  const n = Number(dashP); return { from: add(d0, 1 - n), to: add(d0, 1), pFrom: add(d0, 1 - 2 * n), pTo: add(d0, 1 - n), hourly: false };
 }
+const tsOf = o => (o.createdAt && o.createdAt.toDate ? o.createdAt.toDate().getTime() : (o.createdAt && o.createdAt._ts) || 0);
+const pct = (a, b) => (b ? Math.round(((a - b) / b) * 100) : null);
+const delta = (a, b) => { const d = pct(a, b); return d === null ? '<small class="note" style="display:block;margin:4px 0 0">no data before</small>' : `<small class="note" style="display:block;margin:4px 0 0">${d >= 0 ? '▲' : '▼'} ${Math.abs(d)}% vs previous</small>`; };
+async function dash() {
+  if (dashBusy) return; dashBusy = true;
+  try {
+    const R = dashRange();
+    if (!$('#dashBody')) V(`<div class="row" style="align-items:center;flex-wrap:wrap;gap:8px"><h2 style="margin:0">Sales dashboard</h2><span class="note" id="dashLive" style="margin:0"></span></div>
+      <div class="acts" style="margin:12px 0" id="dashFilters">${PERIODS.map(([k, l]) => `<button class="chip" type="button" data-dp="${k}" aria-pressed="${dashP === k}">${l}</button>`).join('')}</div>
+      <div id="dashBody"><div class="empty">Loading…</div></div><div id="dashTip" role="tooltip" style="position:fixed;pointer-events:none;background:#06261C;border:1px solid var(--line);border-radius:10px;padding:8px 10px;font-size:13px;display:none;z-index:40;max-width:240px"></div>`);
+    const [snap, sh] = await Promise.all([getDocs(query(collection(db, 'orders'), where('createdAt', '>=', Timestamp.fromDate(R.pFrom)))), getDocs(query(collection(db, 'shifts'), where('status', '==', 'open')))]);
+    if (tab !== 'dash') return;
+    const all = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+    const inR = (o, a, b) => { const t = tsOf(o); return t >= a.getTime() && t < b.getTime(); };
+    const cur = all.filter(o => o.status === 'completed' && inR(o, R.from, R.to)), prev = all.filter(o => o.status === 'completed' && inR(o, R.pFrom, R.pTo));
+    const pending = all.filter(o => o.source !== 'pos' && ['new', 'preparing', 'ready'].includes(o.status) && inR(o, R.from, R.to));
+    const sum = (a, f) => a.reduce((t, o) => t + (Number(f(o)) || 0), 0);
+    const sales = sum(cur, o => o.total), pSales = sum(prev, o => o.total), cogs = sum(cur, o => o.cogs || 0), pCogs = sum(prev, o => o.cogs || 0), costed = cur.some(o => o.cogs > 0);
+    // buckets
+    let keys, label, bucket;
+    if (R.hourly) {
+      const hs = new Set([15, 16, 17, 18, 19, 20, 21, 22, 23]); [...cur, ...prev].forEach(o => hs.add(new Date(tsOf(o)).getHours()));
+      keys = [...hs].sort((a, b) => ((a + 18) % 24) - ((b + 18) % 24)); label = h => `${String(h).padStart(2, '0')}:00`; bucket = o => new Date(tsOf(o)).getHours();
+    } else {
+      const n = Math.round((R.to - R.from) / 864e5); keys = [...Array(n).keys()]; bucket = o => Math.floor((tsOf(o) - R.from.getTime()) / 864e5);
+      label = i => { const d = new Date(R.from); d.setDate(d.getDate() + i); return d.toLocaleDateString(undefined, n > 8 ? { day: 'numeric', month: 'short' } : { weekday: 'short', day: 'numeric' }); };
+    }
+    const pBucket = R.hourly ? bucket : (o => Math.floor((tsOf(o) - R.pFrom.getTime()) / 864e5));
+    const series = keys.map(k => ({ k, l: label(k), c: sum(cur.filter(o => bucket(o) === k && o.source === 'pos'), o => o.total), a: sum(cur.filter(o => bucket(o) === k && o.source !== 'pos'), o => o.total), p: sum(prev.filter(o => pBucket(o) === k), o => o.total), n: cur.filter(o => bucket(o) === k).length }));
+    // trend chart: stacked bars (counter + app), previous period as dashed line
+    const W = 760, H = 250, padL = 52, padB = 30, padT = 12, cw = W - padL - 8, ch = H - padB - padT;
+    const max = Math.max(1, ...series.map(x => Math.max(x.c + x.a, x.p))); const nice = v => { const p = Math.pow(10, Math.floor(Math.log10(v))); return Math.ceil(v / p / (v / p > 5 ? 2 : 1)) * p * (v / p > 5 ? 2 : 1); };
+    const top = nice(max), y = v => padT + ch - (v / top) * ch, bw = cw / series.length, gap = Math.min(10, bw * 0.3);
+    const every = Math.ceil(series.length / 12);
+    const bars = series.map((x, i) => { const x0 = padL + i * bw + gap / 2, w = Math.max(2, bw - gap), yc = y(x.c), ya = y(x.c + x.a);
+      const tip = `<b>${esc(x.l)}</b><br>Sales ${money(x.c + x.a)} (${x.n})<br><span style="color:${C1}">■</span> Counter ${money(x.c)}<br><span style="color:${C2}">■</span> App ${money(x.a)}<br>Previous ${money(x.p)}`;
+      return `<g data-tip="${esc(tip)}"><rect x="${x0 - gap / 2}" y="${padT}" width="${bw}" height="${ch}" fill="transparent"/>${x.c ? `<rect x="${x0}" y="${yc}" width="${w}" height="${Math.max(0, padT + ch - yc)}" fill="${C1}" rx="${x.a ? 0 : 3}"/>` : ''}${x.a ? `<rect x="${x0}" y="${ya}" width="${w}" height="${Math.max(0, yc - ya - (x.c ? 2 : 0))}" fill="${C2}" rx="3"/>` : ''}
+        ${i % every === 0 ? `<text x="${x0 + w / 2}" y="${H - 10}" fill="var(--mute)" font-size="11" text-anchor="middle">${esc(x.l)}</text>` : ''}</g>`; }).join('');
+    const line = series.map((x, i) => `${i ? 'L' : 'M'}${padL + i * bw + bw / 2},${y(x.p)}`).join(' ');
+    const grid = [0, 0.5, 1].map(f => `<line x1="${padL}" x2="${W - 8}" y1="${y(top * f)}" y2="${y(top * f)}" stroke="var(--line)" stroke-width="1"/><text x="${padL - 6}" y="${y(top * f) + 4}" fill="var(--mute)" font-size="11" text-anchor="end">$${Math.round(top * f)}</text>`).join('');
+    const trend = `<svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="Sales ${R.hourly ? 'by hour' : 'by day'}, counter and app, with previous period">${grid}${bars}<path d="${line}" fill="none" stroke="${CPREV}" stroke-width="2" stroke-dasharray="5 4" pointer-events="none"/></svg>`;
+    const legend = `<div class="acts" style="gap:16px;font-size:13px;color:var(--soft)"><span><span style="display:inline-block;width:10px;height:10px;border-radius:3px;background:${C1}"></span> Counter</span><span><span style="display:inline-block;width:10px;height:10px;border-radius:3px;background:${C2}"></span> App</span><span><span style="display:inline-block;width:16px;border-top:2px dashed ${CPREV};vertical-align:middle"></span> Previous period</span></div>`;
+    // horizontal bar list
+    const hbars = (rows, color, fmt) => { const m = Math.max(1, ...rows.map(r => r.v)); return rows.length ? rows.map(r => `<div data-tip="${esc(`<b>${esc(r.k)}</b><br>${fmt(r)}`)}" style="display:grid;grid-template-columns:minmax(0,1fr) auto;gap:12px;align-items:center;margin:8px 0"><div><div style="font-size:14px">${esc(r.k)}</div><div style="height:8px;margin-top:4px;border-radius:0 4px 4px 0;width:${Math.max(2, (r.v / m) * 100)}%;background:${r.c || color}"></div></div><div style="text-align:right;font-size:14px">${fmt(r)}</div></div>`).join('') : '<p class="note">No sales yet.</p>'; };
+    const counterT = sum(cur.filter(o => o.source === 'pos'), o => o.total), appT = sales - counterT;
+    const payG = {}; cur.forEach(o => { const k = (typeof o.payment === 'string' ? o.payment : o.payment && o.payment.method) || 'cash'; payG[k] = (payG[k] || 0) + (Number(o.total) || 0); });
+    const PAYC = { cash: C1, whish: C2, card: C3 };
+    const itemG = {}; cur.forEach(o => (o.items || []).forEach(l => { itemG[l.name] = itemG[l.name] || { q: 0, v: 0 }; itemG[l.name].q += l.q; itemG[l.name].v += l.price * l.q; }));
+    const topItems = Object.entries(itemG).sort((a, b) => b[1].v - a[1].v).slice(0, 8).map(([k, x]) => ({ k, v: x.v, q: x.q }));
+    // open shifts (live drawer)
+    let shiftsHtml = '<p class="note">No shift open.</p>';
+    const open = sh.docs.map(d => ({ id: d.id, ...d.data() }));
+    if (open.length) {
+      const sums = await Promise.all(open.map(x => rpc('pos_shift_summary', { p_id: x.id }).catch(() => null)));
+      shiftsHtml = sums.filter(Boolean).map(x => `<div class="line"><div class="t"><b>${esc(x.staffName)}</b><small>since ${new Date(tsOf({ createdAt: x.openedAt })).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} · ${x.summary.sales} sales · ${money(x.summary.net)}</small></div><div style="text-align:right"><small class="note" style="margin:0">Cash in drawer now</small><br><b>${money(x.summary.expected.usd)} + ${Math.round(x.summary.expected.lbp).toLocaleString('en-US')} LBP</b></div></div>`).join('');
+    }
+    const kpi = (t, v, d) => `<div class="stat">${t}<b>${v}</b>${d}</div>`;
+    if (tab !== 'dash' || !$('#dashBody')) return;
+    $('#dashBody').innerHTML = `<div class="stats">${kpi('Sales', money(sales), delta(sales, pSales))}${kpi('Orders', cur.length, delta(cur.length, prev.length))}${kpi('Average sale', money(cur.length ? sales / cur.length : 0), delta(cur.length ? sales / cur.length : 0, prev.length ? pSales / prev.length : 0))}
+      ${costed ? kpi('Gross profit', money(sales - cogs), delta(sales - cogs, pSales - pCogs)) : kpi('In progress', pending.length, '<small class="note" style="display:block;margin:4px 0 0">app orders not completed yet</small>')}</div>
+      ${pending.length && costed ? `<p class="note">${pending.length} app order(s) still in progress are not counted yet.</p>` : ''}
+      <div class="card" style="margin-top:16px;padding:16px"><div class="row" style="align-items:center;flex-wrap:wrap;gap:8px"><h3 style="margin:0">Sales ${R.hourly ? 'by hour' : 'by day'}</h3>${legend}</div>${trend}</div>
+      <div class="two" style="margin-top:16px"><div class="card" style="padding:16px"><h3 style="margin-top:0">Where sales come from</h3>${hbars([{ k: 'Counter', v: counterT, c: C1 }, { k: 'App', v: appT, c: C2 }].filter(r => r.v || sales === 0), C1, r => `${money(r.v)} · ${sales ? Math.round((r.v / sales) * 100) : 0}%`)}
+        <h3>Payment</h3>${hbars(Object.entries(payG).sort((a, b) => b[1] - a[1]).map(([k, v]) => ({ k: k[0].toUpperCase() + k.slice(1), v, c: PAYC[k] || C3 })), C1, r => money(r.v))}</div>
+      <div class="card" style="padding:16px"><h3 style="margin-top:0">Top items</h3>${hbars(topItems, C1, r => `${money(r.v)} · ${r.q}×`)}</div></div>
+      <div class="card" style="margin-top:16px;padding:16px"><h3 style="margin-top:0">Counter right now</h3>${shiftsHtml}</div>
+      <p class="note">Updates every 30 seconds. Full tables, cashiers, discounts and CSV export are in <b>Reports</b>.</p>`;
+    $('#dashLive').textContent = `● Live · updated ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}`;
+  } catch (e) { if ($('#dashBody')) $('#dashBody').innerHTML = `<div class="empty">Couldn't load the dashboard: ${esc(errMsg(e))}</div>`; }
+  finally { dashBusy = false; }
+  clearInterval(dashTimer); dashTimer = setInterval(() => { if (tab === 'dash' && !document.hidden && !$('#sheet').classList.contains('on')) dash(); else if (tab !== 'dash') clearInterval(dashTimer); }, 30000);
+}
+document.addEventListener('click', e => { const b = e.target.closest('[data-dp]'); if (!b) return; dashP = b.dataset.dp; document.querySelectorAll('[data-dp]').forEach(x => x.setAttribute('aria-pressed', x === b)); $('#dashBody').innerHTML = '<div class="empty">Loading…</div>'; dash(); });
+document.addEventListener('mousemove', e => { const tip = $('#dashTip'); if (!tip) return; const t = e.target.closest && e.target.closest('[data-tip]'); if (!t) { tip.style.display = 'none'; return; } tip.innerHTML = t.dataset.tip; tip.style.display = 'block'; const x = Math.min(e.clientX + 14, innerWidth - tip.offsetWidth - 8); tip.style.left = x + 'px'; tip.style.top = (e.clientY + 14) + 'px'; });
 
 /* ---------- orders ---------- */
 /* ---------- stock & costs ---------- */
