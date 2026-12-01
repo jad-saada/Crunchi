@@ -156,7 +156,7 @@ const isStaffU = uid => isAdminU(uid) || (col('staff')[uid] && col('staff')[uid]
 const staffName = uid => (col('staff')[uid] || {}).name || (col('customers')[uid] || {}).name || 'Owner';
 const openShiftOf = uid => Object.entries(col('shifts')).find(([, x]) => x.staffId === uid && x.status === 'open');
 const shiftSummary = id => {
-  const sh = col('shifts')[id] || {}; const os = Object.values(col('orders')).filter(o => o.shiftId === id && o.source === 'pos');
+  const sh = col('shifts')[id] || {}; const os = Object.values(col('orders')).filter(o => o.shiftId === id).map(o => o.source === 'pos' ? o : { ...o, payment: { method: (o.settle || {}).method || o.payment, cashIn: (o.settle || {}).cashIn, changeOut: (o.settle || {}).changeOut } });
   const ok = os.filter(o => o.status === 'completed'), bad = os.filter(o => o.status === 'cancelled'); const sum = (a, f) => a.reduce((t, o) => t + f(o), 0);
   const byMethod = {}; ok.forEach(o => { const k = o.payment.method; byMethod[k] = byMethod[k] || { total: 0, count: 0 }; byMethod[k].total = r2(byMethod[k].total + o.total); byMethod[k].count++; });
   const cin = { usd: sum(ok, o => num(o.payment.cashIn, 'usd')), lbp: sum(ok, o => num(o.payment.cashIn, 'lbp')) }, cout = { usd: sum(ok, o => num(o.payment.changeOut, 'usd')), lbp: sum(ok, o => num(o.payment.changeOut, 'lbp')) };
@@ -178,6 +178,19 @@ const POS = {
   pos_paid_out({ p_amount, p_currency, p_category, p_note }) { const u = curUser(); const o = openShiftOf(u.uid); if (!o) throw new Error('Open a shift first.'); if (!(p_amount > 0)) throw new Error('Enter the amount paid out.'); if (!String(p_note || '').trim()) throw new Error('Write what the money was for.');
     const rate = ((col('settings').site || {}).pos || {}).lbpRate || 89500; const id = newId();
     col('expenses')[id] = { date: new Date().toISOString().slice(0, 10), category: p_category || 'Other', amount: p_amount, currency: p_currency, rate, amountUsd: r2(p_currency === 'USD' ? p_amount : p_amount / rate), note: p_note, paidFrom: 'drawer', shiftId: o[0], staffId: u.uid, by: staffName(u.uid), at: { _ts: Date.now() } }; commit(); return { id }; },
+  pos_order_action({ p_id, p_action, p_settle }) {
+    const u = curUser(); if (!u || !isStaffU(u.uid)) throw new Error('Not allowed.'); const o = col('orders')[p_id]; if (!o || o.source === 'pos') throw new Error('Order not found.');
+    const site = col('settings').site || {}; let pts = 0;
+    if (p_action === 'preparing' || p_action === 'ready' || p_action === 'cancelled') { o.status = p_action; o.handledBy = staffName(u.uid); }
+    else if (p_action === 'completed') { if (o.status === 'completed') return { points: 0, already: true };
+      if (p_settle) { const sh = openShiftOf(u.uid); if (!sh) throw new Error('Open a shift to take payment at the counter.'); const rate = Number(p_settle.rate) || 89500;
+        if (p_settle.method === 'cash') { const ci = p_settle.cashIn || {}, co = p_settle.changeOut || {}; if ((ci.usd || 0) + (ci.lbp || 0) / rate - (co.usd || 0) - (co.lbp || 0) / rate < (o.total || 0) - 0.15) throw new Error('Cash received is less than the total.'); }
+        o.paid = true; o.shiftId = sh[0]; o.settle = { method: p_settle.method, cashIn: p_settle.method === 'cash' ? p_settle.cashIn : { usd: 0, lbp: 0 }, changeOut: p_settle.method === 'cash' ? p_settle.changeOut : { usd: 0, lbp: 0 }, rate, by: staffName(u.uid) }; }
+      if (!o.pointsAwarded && o.uid && col('customers')[o.uid]) { pts = Math.floor((o.subtotal ?? o.total ?? 0) * (Number(site.pointsPerDollar) || 0)); col('customers')[o.uid].points = (col('customers')[o.uid].points || 0) + pts; }
+      o.pointsAwarded = true; o.pointsGiven = pts; o.status = 'completed'; o.handledBy = staffName(u.uid); if (!o.stockApplied) applyStock(p_id, o); }
+    else if (p_action === 'paid' || p_action === 'unpaid') o.paid = p_action === 'paid';
+    else throw new Error('Unknown action.');
+    commit(); return { points: pts, referral: false }; },
   pos_set_sold_out({ p_item, p_sold }) { const it = col('items')[p_item]; if (!it) throw new Error('Item not found.'); it.soldOut = !!p_sold; commit(); return { ok: true }; },
   stock_receive({ p_ing, p_qty, p_total_cost, p_note }) { const i = col('ingredients')[p_ing]; if (!i) throw new Error('Ingredient not found.'); if (!(p_qty > 0)) throw new Error('Enter the quantity received.'); if (!(p_total_cost >= 0)) throw new Error('Enter what you paid (0 if free).');
     const have = Math.max(Number(i.stock) || 0, 0); i.cost = (have * (Number(i.cost) || 0) + p_total_cost) / (have + p_qty); i.lastPrice = p_total_cost / p_qty; move(p_ing, p_qty, 'purchase', '', p_note, p_total_cost / p_qty); commit(); return i; },

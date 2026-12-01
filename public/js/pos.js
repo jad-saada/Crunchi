@@ -1,6 +1,7 @@
 // Crunchi counter (POS). Money rules are enforced by the database (pos_* functions); this screen only collects input.
-import { DEMO, db, fs, onAuthStateChanged, signOut, login, rpc, $, money, esc, toast, errMsg, DEFAULT_SITE, DEFAULT_BUILDER, DEFAULT_ITEMS, DEFAULT_OFFERS, offerLive } from './fb.js';
-const { doc, collection, query, where, getDoc, getDocs } = fs;
+import { pushState, turnOnPush, turnOffPush } from './push.js';
+import { DEMO, db, fs, onAuthStateChanged, signOut, login, rpc, savePushSub, removePushSub, $, money, esc, toast, errMsg, DEFAULT_SITE, DEFAULT_BUILDER, DEFAULT_ITEMS, DEFAULT_OFFERS, offerLive } from './fb.js';
+const { doc, collection, query, where, getDoc, getDocs, onSnapshot } = fs;
 
 /* ---------- helpers ---------- */
 const en = s => String(s || '').split(' / ')[0].trim();
@@ -75,7 +76,7 @@ setInterval(() => { if (online) loadMenu(); }, 180000);
 
 /* ---------- boot / auth ---------- */
 onAuthStateChanged(null, async u => {
-  user = u; if (!u) { me = null; shift = null; show('sLogin'); $('#who').textContent = 'POS'; $('#salesBtn').hidden = $('#shiftBtn').hidden = true; return; }
+  user = u; if (onlineUnsub) { onlineUnsub(); onlineUnsub = null; } if (!u) { me = null; shift = null; show('sLogin'); $('#who').textContent = 'POS'; $('#salesBtn').hidden = $('#shiftBtn').hidden = $('#onlineBtn').hidden = $('#orderAlert').hidden = true; online0 = null; onlineOrders = []; return; }
   show('sLoad'); await loadMenu();
   try { me = await rpc('pos_me'); LS.set(K.me, { uid: u.uid, me }); markOnline(true); }
   catch (e) { const c = LS.get(K.me, null); if (e.offline && c && c.uid === u.uid) { me = c.me; markOnline(false); } else { toast(errMsg(e)); me = { staff: false }; } }
@@ -83,11 +84,12 @@ onAuthStateChanged(null, async u => {
 });
 function route() {
   if (!me || !me.staff) { show('sNoStaff'); return; }
-  shift = me.shift || null;
+  shift = me.shift || null; watchOnline(); renderOnlineBtn();
   $('#who').textContent = `${me.name}${me.admin ? ' (owner)' : ''}${shift ? ' · shift open' : ''}`;
   $('#salesBtn').hidden = $('#shiftBtn').hidden = !shift;
   if (!shift) { show('sOpen'); return; }
   show('sReg'); renderReg(); flush();
+  if (location.hash === '#online') onlinePanel();
 }
 $('#fLogin').addEventListener('submit', async e => {
   e.preventDefault(); const b = e.submitter || $('#fLogin button'); b.disabled = true;
@@ -275,9 +277,9 @@ function refModal(method) {
     <div style="display:flex;gap:8px;margin-top:12px"><button class="btn" type="button" id="pOk" style="flex:1">Complete sale</button><button class="btn ghost" type="button" data-close>Cancel</button></div>`);
   $('#pOk').onclick = () => complete({ method, ref: $('#pRef').value.trim(), rate: rate() });
 }
-function cashModal() {
-  const t = total(), dueL = toLbpUp(t); let mode = pos().changeIn === 'mix' ? 'mix' : 'lbp';
-  openModal(`<h3>Cash</h3>${memberStrip()}<div class="due"><span>Total</span><span><b>${money(t)}</b> &nbsp;·&nbsp; <b>${fmtL(dueL)}</b></span></div>
+function cashModal(tIn, onDone, head) {
+  const t = tIn ?? total(), dueL = toLbpUp(t); let mode = pos().changeIn === 'mix' ? 'mix' : 'lbp';
+  openModal(`<h3>Cash</h3>${head ?? memberStrip()}<div class="due"><span>Total</span><span><b>${money(t)}</b> &nbsp;·&nbsp; <b>${fmtL(dueL)}</b></span></div>
     <div class="two"><div><label for="cUsd">Received USD</label><input id="cUsd" type="number" min="0" step="1" inputmode="decimal" autofocus></div>
     <div><label for="cLbp">Received LBP</label><input id="cLbp" type="number" min="0" step="1000" inputmode="numeric"></div></div>
     <div class="keys"><button type="button" data-ex="usd">Exact $</button><button type="button" data-ex="lbp">Exact LBP</button><button type="button" data-au="5">+$5</button><button type="button" data-au="10">+$10</button>
@@ -306,7 +308,7 @@ function cashModal() {
     if (b.dataset.al) $('#cLbp').value = (Number($('#cLbp').value) || 0) + Number(b.dataset.al);
     if (b.dataset.cm) mode = b.dataset.cm;
     if (b.id === 'cClr') { $('#cUsd').value = ''; $('#cLbp').value = ''; }
-    if (b.id === 'cOk') { const c = calc(); return complete({ method: 'cash', rate: rate(), ...c }); }
+    if (b.id === 'cOk') { const c = calc(); const pay = { method: 'cash', rate: rate(), ...c }; return onDone ? onDone(pay) : complete(pay); }
     calc();
   };
 }
@@ -335,6 +337,86 @@ async function complete(payment) {
     <div style="display:flex;gap:8px;margin-top:12px"><button class="btn" type="button" data-close style="flex:1">New sale</button><button class="btn ghost" type="button" id="rePrint">🖨 Print receipt</button></div>`);
   $('#rePrint').onclick = () => printReceipt(lastReceipt);
 }
+
+
+/* ---------- online (app) orders at the counter ---------- */
+let onlineUnsub = null, online0 = null, onlineOrders = [], alarm = null;
+const ST = { new: 'New', preparing: 'Preparing', ready: 'Ready' };
+function ring() { try { const a = new (window.AudioContext || window.webkitAudioContext)(); [0, 0.35, 0.7].forEach(d => { const o = a.createOscillator(), g = a.createGain(); o.frequency.value = 880; o.connect(g); g.connect(a.destination); g.gain.setValueAtTime(0.25, a.currentTime + d); o.start(a.currentTime + d); o.stop(a.currentTime + d + 0.22); }); } catch (e) {} }
+function watchOnline() {
+  if (onlineUnsub) return;
+  onlineUnsub = onSnapshot(query(collection(db, 'orders'), where('status', 'in', ['new', 'preparing', 'ready'])), snap => {
+    const list = snap.docs.map(d => ({ id: d.id, ...d.data() })).filter(o => o.source !== 'pos').sort((a, b) => (a.createdAt ? a.createdAt.toMillis() : 0) - (b.createdAt ? b.createdAt.toMillis() : 0));
+    const fresh = online0 ? list.filter(o => o.status === 'new' && !online0.has(o.id)) : [];
+    online0 = new Set(list.map(o => o.id)); onlineOrders = list; renderOnlineBtn();
+    if (fresh.length) {
+      ring(); clearInterval(alarm); alarm = setInterval(() => { if (onlineOrders.some(o => o.status === 'new')) ring(); else clearInterval(alarm); }, 20000);
+      const o = fresh[fresh.length - 1];
+      $('#orderAlert').innerHTML = `🛎 <b>New online order #${esc(o.id.slice(-5).toUpperCase())}</b> · ${esc(o.name || '')} · ${esc(o.mode || '')} · ${money(o.total)} <span style="margin-inline-start:auto;text-decoration:underline">Open</span>`;
+      $('#orderAlert').hidden = false;
+    }
+    if ($('#modal').classList.contains('on') && $('#mbox [data-online]')) onlinePanel(true);
+  }, () => {});
+}
+function renderOnlineBtn() {
+  const n = onlineOrders.filter(o => o.status === 'new').length, all = onlineOrders.length;
+  $('#onlineBtn').hidden = !me || !me.staff;
+  $('#onlineBtn').innerHTML = `🛎 Online${all ? ` <span class="count" style="background:${n ? '#e5484d' : 'var(--card)'};color:#fff;border-radius:999px;padding:0 7px;margin-inline-start:4px">${n || all}</span>` : ''}`;
+  if (!n) { $('#orderAlert').hidden = true; clearInterval(alarm); }
+}
+$('#onlineBtn').addEventListener('click', () => onlinePanel());
+$('#orderAlert').addEventListener('click', () => { $('#orderAlert').hidden = true; onlinePanel(); });
+const payLabel = o => (o.payment === 'whish' ? `Whish${o.whishRef ? ' · ref ' + esc(o.whishRef) : ''}` : 'Cash') + (o.paid ? ' · <b style="color:#7FE0A8">PAID</b>' : ' · not paid');
+function onlinePanel(refresh) {
+  const card = o => `<div class="card" style="padding:12px;margin:10px 0;border-inline-start:4px solid ${o.status === 'new' ? '#e5484d' : o.status === 'ready' ? '#7FE0A8' : 'var(--gold)'}">
+    <div class="row" style="align-items:center;gap:8px;flex-wrap:wrap"><b>#${esc(o.id.slice(-5).toUpperCase())} · ${esc(o.name || '')}${o.memberId ? ' · ' + esc(o.memberId) : ''}</b><span class="pill">${ST[o.status] || esc(o.status)}</span></div>
+    <div class="sub" style="margin:4px 0">${o.createdAt ? o.createdAt.toDate().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : ''} · <b>${esc(o.mode || '')}</b>${o.area ? ' · ' + esc(o.area) : ''}${o.address ? ' · ' + esc(o.address) : ''}${/^https:\/\/maps\.google\.com\/\?q=-?[\d.]+,-?[\d.]+$/.test(o.location || '') ? ` · <a href="${esc(o.location)}" target="_blank" rel="noopener" style="color:var(--gold)">📍 Map</a>` : ''}${o.phone ? ` · <a href="tel:${esc(o.phone)}" style="color:var(--gold)">${esc(o.phone)}</a>` : ''}</div>
+    ${(o.items || []).map(l => `<div>${l.q}× <b>${esc(String(l.name).split(' / ')[0])}</b>${l.detail ? ` <span class="sub">(${esc(String(l.detail).split(' / ')[0])})</span>` : ''}</div>`).join('')}
+    ${o.notes ? `<div class="warn" style="margin:6px 0">📝 ${esc(o.notes)}</div>` : ''}
+    <div class="row" style="margin-top:6px"><span>${payLabel(o)}</span><b style="color:var(--gold)">${money(o.total)}</b></div>
+    <div class="acts" style="margin-top:8px;flex-wrap:wrap;gap:6px">${o.status === 'new' ? `<button class="btn small" type="button" data-oa="preparing" data-oid="${esc(o.id)}">✓ Accept & prepare</button>` : ''}${o.status !== 'ready' ? `<button class="btn ${o.status === 'new' ? 'ghost ' : ''}small" type="button" data-oa="ready" data-oid="${esc(o.id)}">Ready</button>` : ''}
+      <button class="btn ${o.status === 'ready' ? '' : 'ghost '}small" type="button" data-oa="complete" data-oid="${esc(o.id)}">Complete + points</button><button class="btn ghost small" type="button" data-oa="print" data-oid="${esc(o.id)}">🖨 Ticket</button><button class="btn ghost small" type="button" data-oa="cancelled" data-oid="${esc(o.id)}">Cancel</button></div></div>`;
+  const html = `<div data-online style="display:flex;justify-content:space-between;align-items:center"><h3 style="margin:0">🛎 Online orders</h3><button class="btn ghost small" type="button" data-close>Close</button></div>
+    ${onlineOrders.length ? onlineOrders.map(card).join('') : '<div class="empty" style="margin-top:20px">No open online orders.</div>'}`;
+  if (refresh) { $('#mbox').innerHTML = html; return; }
+  openModal(html);
+  $('#mbox').onclick = async e => {
+    const b = e.target.closest('[data-oa]'); if (!b) return; const o = onlineOrders.find(x => x.id === b.dataset.oid); if (!o) return; const a = b.dataset.oa;
+    if (a === 'print') return printHTML(orderTicketHTML(o));
+    if (a === 'cancelled') { if (!window.confirm(`Cancel order #${o.id.slice(-5).toUpperCase()} from ${o.name}?`)) return; }
+    if (a === 'complete') return completeOnline(o);
+    try { b.disabled = true; await rpc('pos_order_action', { p_id: o.id, p_action: a }); toast(a === 'preparing' ? 'Accepted' : a === 'ready' ? 'Marked ready' : 'Cancelled'); if (a === 'preparing' && prefs.autoPrint) printHTML(orderTicketHTML(o)); }
+    catch (err) { b.disabled = false; toast(err.offline ? 'Needs internet.' : errMsg(err)); }
+  };
+}
+function completeOnline(o) {
+  const done = async settle => {
+    try { const r = await rpc('pos_order_action', { p_id: o.id, p_action: 'completed', p_settle: settle }); closeModal();
+      toast(`Order #${o.id.slice(-5).toUpperCase()} completed${r.points ? ` · +${r.points} points to ${o.name}` : ''}${r.referral ? ' · referral bonus given' : ''}`);
+      if (settle && settle.method === 'cash' && (settle.changeOut.usd || settle.changeOut.lbp)) setTimeout(() => toast(`Give change: ${settle.changeOut.usd ? '$' + settle.changeOut.usd + ' ' : ''}${settle.changeOut.lbp ? fmtL(settle.changeOut.lbp) : ''}`), 1800);
+    } catch (err) { toast(err.offline ? 'Needs internet.' : errMsg(err)); }
+  };
+  const head = `<p class="sub">Order #${esc(o.id.slice(-5).toUpperCase())} · ${esc(o.name || '')}</p>`;
+  if (o.paid) { openModal(`<h3>Complete order</h3>${head}<p>Already paid (${o.payment === 'whish' ? 'Whish' : 'cash'}). Points will be added to ${esc(o.name || 'the customer')}.</p><div style="display:flex;gap:8px"><button class="btn" type="button" id="ocOk" style="flex:1">Complete + points</button><button class="btn ghost" type="button" data-close>Back</button></div>`);
+    $('#ocOk').onclick = () => done(null); return; }
+  openModal(`<h3>Complete order</h3>${head}<div class="due"><span>To collect</span><b>${money(o.total)}</b></div><p class="sub">How is it being paid?</p>
+    <div class="acts" style="flex-wrap:wrap;gap:8px"><button class="btn" type="button" id="ocCash">Cash at the counter</button>${o.payment === 'whish' ? '<button class="btn ghost" type="button" id="ocWhish">Whish received</button>' : ''}<button class="btn ghost" type="button" id="ocCard">Card</button>
+    ${o.mode === 'Delivery' ? '<button class="btn ghost" type="button" id="ocLater">Driver collects (enter cash later)</button>' : ''}</div><button class="btn ghost small" type="button" data-close style="margin-top:12px">Back</button>`);
+  $('#ocCash').onclick = () => { if (!shift) return toast('Open a shift first.'); cashModal(Number(o.total) || 0, done, head); };
+  if ($('#ocWhish')) $('#ocWhish').onclick = () => done({ method: 'whish', rate: rate(), ref: o.whishRef || '' });
+  $('#ocCard').onclick = () => done({ method: 'card', rate: rate() });
+  if ($('#ocLater')) $('#ocLater').onclick = async () => { try { await rpc('pos_order_action', { p_id: o.id, p_action: 'ready' }); closeModal(); toast('Out for delivery. When the driver brings the cash, open the order and choose "Cash at the counter".'); } catch (err) { toast(errMsg(err)); } };
+}
+function orderTicketHTML(o) {
+  const L = (a, b) => `<div class="r"><span>${a}</span><span>${b}</span></div>`;
+  return `<div class="c"><h1>${esc(site.shopName || 'Crunchi')}</h1><div>ONLINE ORDER</div><div class="bigp">#${esc(o.id.slice(-5).toUpperCase())}</div></div><hr>
+    ${L('Time', nowStr(o.createdAt ? o.createdAt.toMillis() : Date.now()))}${L('Customer', esc(o.name || ''))}${o.memberId ? L('Member', esc(o.memberId)) : ''}${o.phone ? L('Phone', esc(o.phone)) : ''}${L('Type', esc(o.mode || ''))}
+    ${o.area ? L('Area', esc(o.area)) : ''}${o.address ? `<div>Address: ${esc(o.address)}</div>` : ''}<hr>
+    ${(o.items || []).map(l => `<div>${l.q} x ${esc(String(l.name).split(' / ')[0])}</div>${l.detail ? `<div style="padding-left:10px">${esc(String(l.detail).split(' / ')[0])}</div>` : ''}<div class="r"><span></span><span>${money(l.price * l.q)}</span></div>`).join('')}
+    ${o.notes ? `<hr><div>NOTE: ${esc(o.notes)}</div>` : ''}<hr>${o.deliveryFee ? L('Delivery', money(o.deliveryFee)) : ''}<div class="r bigp"><span>TOTAL</span><span>${money(o.total)}</span></div>
+    ${L('Payment', o.payment === 'whish' ? 'Whish' : 'Cash')}${L('Paid', o.paid ? 'YES' : 'NO')}<br>`;
+}
+async function pushBoxHTML() { const st = await pushState(); return st === 'on' ? '🔔 Order alerts are on for this device. <button class="btn ghost small" type="button" id="pPushOff">Turn off</button>' : st === 'off' ? '<button class="btn ghost" type="button" id="pPushOn">🔔 Turn on order alerts on this device</button>' : st === 'denied' ? 'Notifications are blocked for this site in the browser settings.' : st === 'ios-install' ? 'On iPhone/iPad: install the counter (Share → Add to Home Screen) to get alerts.' : ''; }
 
 /* ---------- receipts ---------- */
 function receiptHTML(r) {
@@ -388,7 +470,7 @@ async function shiftPanel() {
   const m = s.summary, by = m.byMethod || {};
   $('#mbox').innerHTML = `<div style="display:flex;justify-content:space-between;align-items:center"><h3>Shift · ${esc(s.staffName)}</h3><button class="btn ghost small" type="button" data-close>Close</button></div>
     <p class="sub">Opened ${nowStr(s.openedAt && (s.openedAt._ts || (s.openedAt.toMillis && s.openedAt.toMillis())))}</p>
-    <div class="sum"><span>Sales</span><b>${m.sales}</b><span>Gross</span><b>${money(m.gross)}</b><span>Discounts</span><b>−${money(m.discounts)}</b><span>Net sales</span><b>${money(m.net)}</b>
+    <div class="sum"><span>Sales</span><b>${m.sales}</b><span>Gross</span><b>${money(m.gross)}</b><span>Discounts</span><b>−${money(m.discounts)}</b><span>Net sales</span><b>${money(m.net)}</b>${m.online && m.online.count ? `<span>· incl. online orders</span><b>${money(m.online.total)} (${m.online.count})</b>` : ''}
     ${['cash', 'whish', 'card'].map(k => `<span>· ${k[0].toUpperCase() + k.slice(1)}</span><b>${money((by[k] || {}).total || 0)} (${(by[k] || {}).count || 0})</b>`).join('')}
     <span>Cancelled</span><b>${m.voids} · ${money(m.voidTotal)}</b>${m.paidOut && m.paidOut.count ? `<span>Paid out of drawer (${m.paidOut.count})</span><b>${m.paidOut.usd ? money(m.paidOut.usd) : ''}${m.paidOut.usd && m.paidOut.lbp ? ' + ' : ''}${m.paidOut.lbp ? fmtL(m.paidOut.lbp) : ''}</b>` : ''}</div>
     <div class="due"><span>Cash expected in drawer</span><span><b>${money(m.expected.usd)}</b> + <b>${fmtL(m.expected.lbp)}</b></span></div>
@@ -412,7 +494,7 @@ function shiftReportHTML(s, final) {
   const m = s.summary, by = m.byMethod || {}, L = (a, b) => `<div class="r"><span>${a}</span><span>${b}</span></div>`, ts = v => v && (v._ts || (v.toMillis && v.toMillis()));
   return `<div class="c"><h1>${esc(site.shopName || 'Crunchi')}</h1><div>${final ? 'Z REPORT · SHIFT CLOSED' : 'X REPORT · SHIFT OPEN'}</div></div><hr>
     ${L('Cashier', esc(s.staffName))}${L('Opened', nowStr(ts(s.openedAt)))}${final ? L('Closed', nowStr(ts(s.closedAt))) : L('Printed', nowStr())}<hr>
-    ${L('Sales', m.sales)}${L('Gross', money(m.gross))}${L('Discounts', '-' + money(m.discounts))}<div class="r bigp"><span>NET</span><span>${money(m.net)}</span></div>
+    ${L('Sales', m.sales)}${L('Gross', money(m.gross))}${L('Discounts', '-' + money(m.discounts))}<div class="r bigp"><span>NET</span><span>${money(m.net)}</span></div>${m.online && m.online.count ? L('incl. online', `${money(m.online.total)} (${m.online.count})`) : ''}
     ${['cash', 'whish', 'card'].map(k => L(k.toUpperCase(), `${money((by[k] || {}).total || 0)} (${(by[k] || {}).count || 0})`)).join('')}${L('Cancelled', `${m.voids} / ${money(m.voidTotal)}`)}<hr>
     ${L('Opening USD', money((s.opening || {}).usd || 0))}${L('Opening LBP', fmtL((s.opening || {}).lbp || 0))}${L('Cash in USD', money(m.cashIn.usd))}${L('Cash in LBP', fmtL(m.cashIn.lbp))}
     ${L('Change out USD', money(m.changeOut.usd))}${L('Change out LBP', fmtL(m.changeOut.lbp))}${m.paidOut && m.paidOut.count ? L('Paid out USD', money(m.paidOut.usd)) + L('Paid out LBP', fmtL(m.paidOut.lbp)) : ''}<hr>${L('Expected USD', money(m.expected.usd))}${L('Expected LBP', fmtL(m.expected.lbp))}
@@ -427,10 +509,15 @@ $('#moreBtn').addEventListener('click', () => {
     <div class="acts" style="margin:10px 0">${shift ? '<button class="btn ghost" type="button" id="pPaid">💸 Paid out from drawer</button><button class="btn ghost" type="button" id="pSold">🚫 Mark items sold out</button><button class="btn ghost" type="button" id="pWaste">🗑 Log waste</button>' : ''}
     ${lastReceipt ? '<button class="btn ghost" type="button" id="pLast">🖨 Reprint last receipt</button>' : ''}</div>
     ${DEMO ? '<p class="sub">Demo mode: sales are stored on this device only.</p>' : ''}
+    <div class="pushbox" id="pPush" style="margin:10px 0"></div>
     <div style="display:flex;gap:8px;margin-top:14px;flex-wrap:wrap">${user ? '<button class="btn ghost" type="button" data-logout>Log out</button>' : ''}<a class="btn ghost" href="admin.html">Admin</a><button class="btn" type="button" data-close>Done</button></div>`);
   $('#pAuto').onchange = () => { prefs.autoPrint = $('#pAuto').checked; LS.set(K.prefs, prefs); };
   if ($('#pLast')) $('#pLast').onclick = () => printReceipt(lastReceipt);
   if ($('#pSold')) $('#pSold').onclick = () => { closeModal(); soldMode = true; renderReg(); };
+  const drawPush = async () => { const box = $('#pPush'); if (!box) return; box.innerHTML = await pushBoxHTML();
+    if ($('#pPushOn')) $('#pPushOn').onclick = async () => { try { await turnOnPush(savePushSub); toast('Order alerts on 🔔'); } catch (e) { toast(e.message === 'denied' ? 'Notifications were not allowed.' : errMsg(e)); } drawPush(); };
+    if ($('#pPushOff')) $('#pPushOff').onclick = async () => { await turnOffPush(removePushSub); drawPush(); }; };
+  drawPush();
   if ($('#pPaid')) $('#pPaid').onclick = paidOutModal;
   if ($('#pWaste')) $('#pWaste').onclick = wasteModal;
 });

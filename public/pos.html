@@ -81,11 +81,13 @@ input,textarea,select{user-select:text;-webkit-user-select:text}
 <header class="pbar">
   <span class="logo">Crunchi</span><span class="who" id="who">POS</span><span class="sp"></span>
   <span class="netpill" id="net">● Online</span>
+  <button class="btn small" id="onlineBtn" type="button" hidden>🛎 Online</button>
   <button class="btn ghost small" id="salesBtn" type="button" hidden>Sales</button>
   <button class="btn ghost small" id="shiftBtn" type="button" hidden>Shift</button>
   <button class="btn ghost small" id="moreBtn" type="button" aria-label="More">☰</button>
 </header>
 
+<button type="button" id="orderAlert" hidden style="display:flex;gap:8px;align-items:center;width:100%;border:0;background:#e5484d;color:#fff;font:600 15px Inter,sans-serif;padding:12px 16px;cursor:pointer;flex:none"></button>
 <section class="screen" id="sLoad"><div class="center"><div class="empty">Loading…</div></div></section>
 
 <section class="screen" id="sLogin" hidden><div class="center"><div class="card">
