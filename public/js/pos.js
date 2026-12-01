@@ -185,7 +185,7 @@ function renderTicket() {
   const c = tk.customer;
   $('#memberBox').innerHTML = c
     ? `<div class="memb">⭐ <span><b>${esc(c.name)}</b> · ${esc(c.memberId)}<br><small>${c.points} pts${tk.redeem ? ` · redeeming ${tk.redeem.points}` : ''}</small></span>${(site.rewards || []).some(r => r.points <= c.points) && !tk.redeem ? '<button class="btn ghost small" type="button" id="rwBtn">🎁 Reward</button>' : ''}<button class="btn ghost small x" type="button" id="mClear" aria-label="Remove member">✕</button></div>`
-    : `<form class="mrow" id="mForm"><input id="mq" placeholder="Member ID, phone or scan QR" autocomplete="off"><button class="btn ghost small" type="submit">Find</button></form>`;
+    : `<label for="mq" style="margin:0 0 4px;font-weight:700">⭐ Customer ID (for points)</label><form class="mrow" id="mForm"><input id="mq" placeholder="e.g. CR-00042 or phone" autocomplete="off" inputmode="text" style="font-size:17px;padding:12px"><button class="btn small" type="submit">Find</button></form>`;
   $('#lines').innerHTML = tk.lines.length ? tk.lines.map((l, i) => `<div class="ln"><div><b>${esc(l.name)}</b>${l.detail ? `<small>${esc(l.detail)}</small>` : ''}${tk.note && i === 0 ? '' : ''}</div>
     <div class="qty">${l.reward ? '<span>1</span>' : `<button type="button" data-dec="${i}" aria-label="Less">−</button><span>${l.q}</span><button type="button" data-inc="${i}" aria-label="More">+</button>`}</div><b>${l.reward ? 'FREE' : money(l.price * l.q)}</b></div>`).join('')
     + (tk.note ? `<div class="sub" style="margin-top:6px">📝 ${esc(tk.note)}</div>` : '')
@@ -259,16 +259,25 @@ $('#noteBtn').addEventListener('click', () => {
 $('#payCash').addEventListener('click', () => cashModal());
 $('#payWhish').addEventListener('click', () => refModal('whish'));
 $('#payCard').addEventListener('click', () => refModal('card'));
+const memberStrip = () => tk.customer
+  ? `<div class="memb" style="margin-bottom:10px">⭐ <span><b>${esc(tk.customer.name)}</b> · ${esc(tk.customer.memberId)} · ${tk.customer.points} pts<br><small>Points will be added to this customer</small></span></div>`
+  : `<form class="mrow" id="payMemForm" style="margin-bottom:10px;align-items:center"><span style="white-space:nowrap">⭐</span><input id="payMq" placeholder="Customer ID for points (optional)" autocomplete="off"><button class="btn ghost small" type="submit">Add</button></form>`;
+$('#mbox').addEventListener('submit', async e => {
+  if (e.target.id !== 'payMemForm') return; e.preventDefault(); const q = $('#payMq').value.trim(); if (!q) return;
+  try { const c = await rpc('pos_find_customer', { p_q: q }); if (!c) return toast('No member found');
+    tk.customer = c; renderTicket(); e.target.outerHTML = memberStrip(); toast(`⭐ ${c.name} · ${c.points} pts`); }
+  catch (err) { toast(err.offline ? 'Member lookup needs internet. You can sell without a member.' : errMsg(err)); }
+});
 function refModal(method) {
   const t = total();
-  openModal(`<h3>${method === 'whish' ? 'Whish' : 'Card'} payment</h3><div class="due"><span>Total</span><b>${money(t)}</b></div>
+  openModal(`<h3>${method === 'whish' ? 'Whish' : 'Card'} payment</h3>${memberStrip()}<div class="due"><span>Total</span><b>${money(t)}</b></div>
     <label for="pRef">Reference (optional)</label><input id="pRef" maxlength="60" placeholder="${method === 'whish' ? 'Whish transfer ref' : 'Card slip / last 4'}">
     <div style="display:flex;gap:8px;margin-top:12px"><button class="btn" type="button" id="pOk" style="flex:1">Complete sale</button><button class="btn ghost" type="button" data-close>Cancel</button></div>`);
   $('#pOk').onclick = () => complete({ method, ref: $('#pRef').value.trim(), rate: rate() });
 }
 function cashModal() {
   const t = total(), dueL = toLbpUp(t); let mode = pos().changeIn === 'mix' ? 'mix' : 'lbp';
-  openModal(`<h3>Cash</h3><div class="due"><span>Total</span><span><b>${money(t)}</b> &nbsp;·&nbsp; <b>${fmtL(dueL)}</b></span></div>
+  openModal(`<h3>Cash</h3>${memberStrip()}<div class="due"><span>Total</span><span><b>${money(t)}</b> &nbsp;·&nbsp; <b>${fmtL(dueL)}</b></span></div>
     <div class="two"><div><label for="cUsd">Received USD</label><input id="cUsd" type="number" min="0" step="1" inputmode="decimal" autofocus></div>
     <div><label for="cLbp">Received LBP</label><input id="cLbp" type="number" min="0" step="1000" inputmode="numeric"></div></div>
     <div class="keys"><button type="button" data-ex="usd">Exact $</button><button type="button" data-ex="lbp">Exact LBP</button><button type="button" data-au="5">+$5</button><button type="button" data-au="10">+$10</button>

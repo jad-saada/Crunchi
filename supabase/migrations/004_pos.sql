@@ -264,3 +264,18 @@ alter publication supabase_realtime add table public.shifts;
 -- Cashiers can read their own counter sales (Sales list, reprints).
 create policy "orders cashier read own counter sales" on public.orders for select
   using (data->>'source' = 'pos' and data->>'staffId' = auth.uid()::text and private.is_staff());
+
+-- Member lookup also accepts just the number (42 -> CR-00042).
+create or replace function public.pos_find_customer(p_q text) returns jsonb language plpgsql stable security definer set search_path = public as $$
+declare q text := upper(regexp_replace(trim(coalesce(p_q, '')), '\s', '', 'g')); digits text := regexp_replace(coalesce(p_q, ''), '\D', '', 'g'); rid text; rd jsonb;
+begin
+  if not private.is_staff() then raise exception 'Not allowed.'; end if;
+  if q ~ '^(CR-?)?\d{1,6}$' then
+    select id, data into rid, rd from public.customers where data->>'memberId' = 'CR-' || lpad(digits, 5, '0');
+  elsif length(digits) >= 7 then
+    if digits like '961%' then digits := '+' || digits; else digits := '+961' || ltrim(digits, '0'); end if;
+    select id, data into rid, rd from public.customers where data->>'phone' = digits;
+  end if;
+  if rid is null then return null; end if;
+  return jsonb_build_object('uid', rid, 'name', rd->>'name', 'memberId', rd->>'memberId', 'points', coalesce((rd->>'points')::int, 0));
+end $$;

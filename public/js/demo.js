@@ -192,8 +192,8 @@ const POS = {
   pos_close_shift({ p_id, p_counted, p_note }) { const sh = col('shifts')[p_id]; if (!sh) throw new Error('Shift not found.'); if (sh.status !== 'open') throw new Error('This shift is already closed.');
     const s = shiftSummary(p_id), c = { usd: num(p_counted, 'usd'), lbp: num(p_counted, 'lbp') };
     Object.assign(sh, { status: 'closed', closedAt: { _ts: Date.now() }, closedBy: staffName(curUser().uid), counted: c, summary: s, note: p_note || '', diff: { usd: r2(c.usd - s.expected.usd), lbp: c.lbp - s.expected.lbp } }); commit(); return { id: p_id, ...sh }; },
-  pos_find_customer({ p_q }) { const q = String(p_q || '').trim().toUpperCase(), d = q.replace(/\D/g, '');
-    const hit = Object.entries(col('customers')).find(([, c]) => /^CR-?\d+$/.test(q) ? c.memberId === 'CR-' + d.padStart(5, '0') : d.length >= 7 && c.phone === (d.startsWith('961') ? '+' + d : '+961' + d.replace(/^0+/, '')));
+  pos_find_customer({ p_q }) { const q = String(p_q || '').replace(/\s/g, '').toUpperCase(), d = q.replace(/\D/g, '');
+    const hit = Object.entries(col('customers')).find(([, c]) => /^(CR-?)?\d{1,6}$/.test(q) ? c.memberId === 'CR-' + d.padStart(5, '0') : d.length >= 7 && c.phone === (d.startsWith('961') ? '+' + d : '+961' + d.replace(/^0+/, '')));
     return hit ? { uid: hit[0], name: hit[1].name, memberId: hit[1].memberId, points: hit[1].points || 0 } : null; },
   pos_sale({ p }) {
     const u = curUser(); if (!u || !isStaffU(u.uid)) throw new Error('Only cashiers can record sales.');
