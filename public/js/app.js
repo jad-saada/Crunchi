@@ -102,12 +102,12 @@ function itemCard(x) {
   return `<div class="card">${photo(x, tx(x.name))}<div class="row"><b>${esc(tx(x.name))}</b><span class="p">${money(price)}</span></div>${L(x, 'desc') ? `<div class="flav">${esc(L(x, 'desc'))}</div>` : ''}
   ${x.flavors?.length ? `<label for="fl-${esc(x.id)}" style="margin:0;font-size:13px;color:var(--mute)">${t('flavor')}</label><select id="fl-${esc(x.id)}" data-fl="${esc(x.id)}">${x.flavors.map(f => `<option value="${esc(f)}"${f === s.flav ? ' selected' : ''}>${esc(tx(f))}</option>`).join('')}</select>` : ''}
   ${x.sizes?.length ? `<div class="sizes">${x.sizes.map((z, j) => `<button type="button" class="chip" data-item="${esc(x.id)}" data-s="${j}" aria-pressed="${s.size === j}">${esc(tx(z.label))}</button>`).join('')}</div>` : ''}
-  <button type="button" class="btn" data-add="${esc(x.id)}">${t('add')}</button></div>`;
+  ${x.soldOut || x.autoOut ? `<button type="button" class="btn" disabled>${t('soldOut')}</button>` : `<button type="button" class="btn" data-add="${esc(x.id)}">${t('add')}</button>`}</div>`;
 }
 $('#sections').addEventListener('click', e => {
   const z = e.target.closest('[data-s]'); if (z) { sel[z.dataset.item].size = +z.dataset.s; renderSections(); return; }
   const a = e.target.closest('[data-add]'); if (!a) return;
-  const x = items.find(i => i.id === a.dataset.add); if (!x) return; const s = sel[x.id];
+  const x = items.find(i => i.id === a.dataset.add); if (!x) return; if (x.soldOut || x.autoOut) return toast(t('soldOut')); const s = sel[x.id];
   const size = x.sizes?.length ? x.sizes[Math.min(s.size, x.sizes.length - 1)] : null;
   const nm = s.flav ? `${en(x.name)} · ${en(s.flav)} / ${ar(x.name)} · ${ar(s.flav)}` : x.name;
   add({ ...line(nm, size ? [size.label] : []), price: size ? size.price : x.price, ref: { k: 'i', id: x.id, size: size ? en(size.label) : null, flavor: s.flav ? en(s.flav) : null } });

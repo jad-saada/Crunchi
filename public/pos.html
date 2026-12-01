@@ -30,6 +30,7 @@ input,textarea,select{user-select:text;-webkit-user-select:text}
 .grid2{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px;padding:12px;overflow:auto;align-content:start;flex:1}
 .it{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:10px;color:var(--ink);font:inherit;text-align:start;cursor:pointer;display:flex;flex-direction:column;gap:6px;min-height:104px}
 .it:active{transform:scale(.97)}
+.it.out{opacity:.45;border-style:dashed}.it.out .pr{color:var(--bad)}
 .it img{width:100%;height:64px;object-fit:cover;border-radius:10px;background:rgba(255,255,255,.05)}
 .it b{font-size:14px;line-height:1.25}.it .pr{color:var(--gold);font-weight:700;font-size:14px;margin-top:auto}
 .ticket{display:flex;flex-direction:column;min-height:0;background:rgba(0,0,0,.12)}
@@ -110,7 +111,7 @@ input,textarea,select{user-select:text;-webkit-user-select:text}
 </div></div></section>
 
 <section class="reg" id="sReg" hidden>
-  <div class="menu"><div class="tabs" id="tabs"></div><div class="grid2" id="grid"></div></div>
+  <div class="menu"><div class="warn" id="soldBar" hidden style="margin:10px 12px 0;display:flex;align-items:center;gap:10px"><b style="flex:1">🚫 Sold-out mode: tap items to switch them off / on in the app and here.</b><button class="btn small" type="button" id="soldDone">Done</button></div><div class="tabs" id="tabs"></div><div class="grid2" id="grid"></div></div>
   <aside class="ticket">
     <div class="tk-top">
       <div id="memberBox"></div>

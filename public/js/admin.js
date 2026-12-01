@@ -5,8 +5,8 @@ import { auth, db, fs, onAuthStateChanged, signOut, $, money, esc, toast, errMsg
 const { doc, collection, onSnapshot, query, where, orderBy, limit, getDocs, getDoc, setDoc, addDoc, updateDoc, deleteDoc, runTransaction, increment, serverTimestamp, Timestamp, getCountFromServer, writeBatch } = fs;
 let me = null, posts = [], pendingPosts = [];
 
-const TABS = [['dash', 'Dashboard'], ['reports', 'Reports'], ['orders', 'Orders'], ['menu', 'Menu'], ['offers', 'Offers'], ['stock', 'Stock'], ['community', 'Community'], ['customers', 'Customers'], ['settings', 'Settings']];
-let tab = (location.hash.slice(1).match(/^(dash|reports|orders|menu|offers|stock|community|customers|settings)$/) || [])[0] || 'orders', site = {}, builder = {}, items = [], offers = [], live = [], customers = [];
+const TABS = [['dash', 'Dashboard'], ['reports', 'Reports'], ['orders', 'Orders'], ['menu', 'Menu'], ['offers', 'Offers'], ['stock', 'Stock'], ['expenses', 'Expenses'], ['community', 'Community'], ['customers', 'Customers'], ['settings', 'Settings']];
+let tab = (location.hash.slice(1).match(/^(dash|reports|orders|menu|offers|stock|expenses|community|customers|settings)$/) || [])[0] || 'orders', site = {}, builder = {}, items = [], offers = [], live = [], customers = [];
 const subs = [];
 
 /* ---------- login ---------- */
@@ -43,7 +43,7 @@ onAuthStateChanged(auth, async u => {
 $('#tabs').addEventListener('click', e => { const t = e.target.closest('[data-tab]'); if (!t) return; tab = t.dataset.tab; document.querySelectorAll('[data-tab]').forEach(x => x.setAttribute('aria-pressed', x === t)); render(); });
 const rerender = tabs => { if (tabs.includes(tab) && !$('#sheet').classList.contains('on')) render(); };
 function beep() { try { const a = new AudioContext(), o = a.createOscillator(); o.frequency.value = 880; o.connect(a.destination); o.start(); o.stop(a.currentTime + 0.25); } catch (e) {} }
-function render() { ({ dash, reports, stock, orders: renderOrders, menu, offers: renderOffers, community, customers: renderCustomers, settings })[tab](); }
+function render() { ({ dash, reports, stock, expenses, orders: renderOrders, menu, offers: renderOffers, community, customers: renderCustomers, settings })[tab](); }
 const V = html => { $('#view').innerHTML = html; };
 
 /* ---------- sheet ---------- */
@@ -255,6 +255,39 @@ function renderRecipes(head) {
   refreshAll();
 }
 
+/* ---------- expenses ---------- */
+let expMonth = new Date().toISOString().slice(0, 7);
+const EXP_CATS_ADMIN = ['Rent', 'Salaries', 'Generator / electricity', 'Water', 'Internet & phone', 'Packaging', 'Delivery', 'Marketing', 'Maintenance', 'Supplies', 'Ingredients (small buy)', 'Taxes & fees', 'Other'];
+async function expenses() {
+  const vw = $('#view'); vw.onclick = vw.onchange = vw.oninput = null;
+  V('<h2>Expenses</h2><div class="empty">Loading…</div>');
+  const [y, m] = expMonth.split('-').map(Number); const first = `${expMonth}-01`, last = `${expMonth}-${String(new Date(y, m, 0).getDate()).padStart(2, '0')}`;
+  const list = (await getDocs(query(collection(db, 'expenses'), where('date', '>=', first)))).docs.map(d => ({ id: d.id, ...d.data() })).filter(e => e.date <= last).sort((a, b) => b.date.localeCompare(a.date) || ms(b.at) - ms(a.at));
+  if (tab !== 'expenses') return;
+  const total = list.reduce((t, e) => t + (Number(e.amountUsd) || 0), 0), by = {}; list.forEach(e => { by[e.category] = (by[e.category] || 0) + (Number(e.amountUsd) || 0); });
+  const today = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10), rate = (site.pos || {}).lbpRate || 89500;
+  V(`<h2>Expenses</h2><p class="sub">Everything you pay to run the shop, except ingredients (those come from Stock). Cash paid out at the counter shows up here too. Amounts in LBP are converted at the rate of the day you enter them.</p>
+    <div class="acts" style="margin:12px 0;align-items:center"><button class="btn ghost small" type="button" data-mo="-1">‹</button><b>${new Date(y, m - 1, 1).toLocaleDateString(undefined, { month: 'long', year: 'numeric' })}</b><button class="btn ghost small" type="button" data-mo="1">›</button></div>
+    <div class="stats"><div class="stat">This month<b>${money(total)}</b></div>${Object.entries(by).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([k, v]) => `<div class="stat">${esc(k)}<b>${money(v)}</b></div>`).join('')}</div>
+    <div class="card" style="margin:16px 0;max-width:760px"><b>Add an expense</b>
+      <div class="two" style="margin:0;gap:12px"><div><label for="eDate">Date</label><input id="eDate" type="date" value="${today}"></div><div><label for="eCat">Category</label><input id="eCat" list="eCats" placeholder="e.g. Rent"><datalist id="eCats">${EXP_CATS_ADMIN.map(c => `<option value="${c}">`).join('')}</datalist></div></div>
+      <div class="two" style="margin:0;gap:12px"><div><label for="eAmt">Amount</label><input id="eAmt" type="number" min="0" step="any" inputmode="decimal"></div><div><label for="eCur">Currency</label><select id="eCur"><option>USD</option><option>LBP</option></select></div></div>
+      <label for="eNote">Note</label><input id="eNote" maxlength="200" placeholder="e.g. December rent">
+      <button class="btn small" type="button" id="eAdd" style="margin-top:12px">Add expense</button> <span class="note">LBP rate used: ${Number(rate).toLocaleString('en-US')}</span></div>
+    <div class="scroll"><table><thead><tr><th>Date</th><th>Category</th><th>Note</th><th class="num">Amount</th><th class="num">In $</th><th>From</th><th></th></tr></thead><tbody>
+    ${list.length ? list.map(e => `<tr><td>${esc(e.date)}</td><td>${esc(e.category)}</td><td>${esc(e.note || '')}</td><td class="num">${e.currency === 'LBP' ? Math.round(e.amount).toLocaleString('en-US') + ' LBP' : money(e.amount)}</td><td class="num">${money(e.amountUsd)}</td><td>${e.paidFrom === 'drawer' ? `Drawer · ${esc(e.by || '')}` : 'Owner'}</td><td><button class="btn ghost small" type="button" data-edel="${esc(e.id)}">Delete</button></td></tr>`).join('') : '<tr><td colspan="7">No expenses this month.</td></tr>'}</tbody></table></div>`);
+  vw.onclick = async e => {
+    const mo = e.target.closest('[data-mo]'); if (mo) { const d = new Date(y, m - 1 + Number(mo.dataset.mo), 1); expMonth = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`; expenses(); return; }
+    const del = e.target.closest('[data-edel]'); if (del) { if (!confirmTwice(del)) return; try { await deleteDoc(doc(db, 'expenses', del.dataset.edel)); toast('Deleted'); expenses(); } catch (err) { toast(errMsg(err)); } return; }
+    if (e.target.id === 'eAdd') {
+      const amount = Number(val('eAmt')), cur = $('#eCur').value, cat = val('eCat') || 'Other', date = $('#eDate').value;
+      if (!(amount > 0)) return toast('Enter the amount'); if (!date) return toast('Pick a date');
+      try { await addDoc(collection(db, 'expenses'), { date, category: cat, amount, currency: cur, rate: Number(rate), amountUsd: Math.round((cur === 'USD' ? amount : amount / rate) * 100) / 100, note: val('eNote'), paidFrom: 'owner', by: (me && me.name) || 'Owner', at: serverTimestamp() });
+        toast('Expense added'); expMonth = date.slice(0, 7); expenses(); } catch (err) { toast(errMsg(err)); }
+    }
+  };
+}
+
 /* ---------- reports (counter + app) ---------- */
 let rp = { preset: 'today' };
 const rpRange = () => {
@@ -276,7 +309,8 @@ async function reports() {
     <div class="acts" style="margin:12px 0">${[['today', 'Today'], ['yesterday', 'Yesterday'], ['week', 'Last 7 days'], ['month', 'This month'], ['lastmonth', 'Last month']].map(([k, l]) => `<button class="chip" type="button" data-rp="${k}" aria-pressed="${rp.preset === k}">${l}</button>`).join('')}
     <input type="date" id="rpFrom" value="${iso(from)}" style="width:auto"> → <input type="date" id="rpTo" value="${iso(new Date(to.getTime() - 1))}" style="width:auto"><button class="btn ghost small" type="button" id="rpGo">Show</button></div>`;
   V(head + '<div class="empty">Loading…</div>');
-  const [os, ss] = await Promise.all([getDocs(query(collection(db, 'orders'), where('createdAt', '>=', Timestamp.fromDate(from)))), getDocs(query(collection(db, 'shifts'), where('openedAt', '>=', Timestamp.fromDate(new Date(from.getTime() - 86400000)))))]);
+  const [os, ss, ex, mv] = await Promise.all([getDocs(query(collection(db, 'orders'), where('createdAt', '>=', Timestamp.fromDate(from)))), getDocs(query(collection(db, 'shifts'), where('openedAt', '>=', Timestamp.fromDate(new Date(from.getTime() - 86400000))))),
+    getDocs(query(collection(db, 'expenses'), where('date', '>=', iso(from)))), getDocs(query(collection(db, 'stock_moves'), where('at', '>=', Timestamp.fromDate(from))))]);
   if (tab !== 'reports') return;
   const all = os.docs.map(d => ({ id: d.id, ...d.data() })).filter(o => ms(o.createdAt) < to.getTime());
   const done = all.filter(o => o.status === 'completed'), voids = all.filter(o => o.status === 'cancelled' && o.source === 'pos');
@@ -288,6 +322,9 @@ async function reports() {
   const byCh = group(done, o => (o.source === 'pos' ? 'Counter' : 'App'), o => o.total), byPay = group(done, payOf, o => o.total), byStaff = group(done.filter(o => o.source === 'pos'), o => o.staffName || '—', o => o.total);
   const itemsG = {}; done.forEach(o => (o.items || []).forEach(l => { const k = l.name; itemsG[k] = itemsG[k] || { q: 0, v: 0 }; itemsG[k].q += l.q; itemsG[k].v += l.price * l.q; }));
   const topItems = Object.entries(itemsG).sort((a, b) => b[1].v - a[1].v);
+  const lastDay = iso(new Date(to.getTime() - 1)), exps = ex.docs.map(d => d.data()).filter(e => e.date <= lastDay);
+  const expTotal = sum(exps, e => e.amountUsd), expBy = group(exps, e => e.category || 'Other', e => e.amountUsd);
+  const bought = mv.docs.map(d => d.data()).filter(m => m.type === 'purchase' && ms(m.at) < to.getTime()).reduce((t, m) => t + m.delta * (m.unitCost || 0), 0);
   const hours = Array(24).fill(0); done.forEach(o => { hours[new Date(ms(o.createdAt)).getHours()] += Number(o.total) || 0; }); const hmax = Math.max(1, ...hours);
   const tbl = (rows, cols) => `<div class="scroll"><table><thead><tr>${cols.map(c => `<th>${c}</th>`).join('')}</tr></thead><tbody>${rows || `<tr><td colspan="${cols.length}">Nothing in this period.</td></tr>`}</tbody></table></div>`;
   const kv = arr => arr.map(([k, x]) => `<tr><td>${esc(k)}</td><td>${x.n}</td><td>${money(x.v)}</td></tr>`).join('');
@@ -296,6 +333,11 @@ async function reports() {
     ${done.length && costed < done.length ? `<p class="note">Ingredient cost covers ${costed} of ${done.length} sales. Sales of items without a recipe (Stock → Recipes & costs), or made before recipes were set, count as $0 cost.</p>` : ''}
     ${open.length ? `<p class="note">${open.length} app order(s) in this period are not completed yet and are not counted.</p>` : ''}
     <div class="acts" style="margin:12px 0"><button class="btn small" type="button" id="csvSales">⬇ Sales lines (CSV / Excel)</button><button class="btn ghost small" type="button" id="csvShifts">⬇ Shifts (CSV)</button></div>
+    <h3>Profit & loss</h3><div class="card" style="max-width:560px;padding:16px"><table><tbody>
+      <tr><td>Sales</td><td class="num">${money(net)}</td></tr><tr><td>− Ingredient cost</td><td class="num">${money(cogs)}</td></tr><tr><td><b>Gross profit</b></td><td class="num"><b>${money(net - cogs)}</b></td></tr>
+      ${expBy.map(([k, x]) => `<tr><td>− ${esc(k)}</td><td class="num">${money(x.v)}</td></tr>`).join('')}<tr><td>− Expenses total</td><td class="num">${money(expTotal)}</td></tr>
+      <tr><td><b>Net profit</b></td><td class="num"><b style="color:${net - cogs - expTotal < 0 ? 'var(--bad)' : '#7FE0A8'}">${net - cogs - expTotal < 0 ? '−' : ''}${money(Math.abs(net - cogs - expTotal))}</b>${net ? ` (${Math.round((net - cogs - expTotal) / net * 100)}%)` : ''}</td></tr></tbody></table>
+      <p class="note">Stock bought in this period: ${money(bought)} (cash spent on ingredients; profit uses what was actually used). Expenses are entered in the Expenses tab or as paid-outs at the counter.</p></div>
     <div class="two"><div><h3>By channel</h3>${tbl(kv(byCh), ['Channel', 'Sales', 'Total'])}<h3>By payment</h3>${tbl(kv(byPay), ['Method', 'Sales', 'Total'])}<h3>By cashier</h3>${tbl(kv(byStaff), ['Cashier', 'Sales', 'Total'])}</div>
     <div><h3>Items</h3>${tbl(topItems.slice(0, 40).map(([k, x]) => `<tr><td>${esc(k)}</td><td>${x.q}</td><td>${money(x.v)}</td></tr>`).join(''), ['Item', 'Qty', 'Revenue'])}</div></div>
     <h3>Sales by hour</h3>${hours.map((v, h) => v ? `<div style="display:grid;grid-template-columns:56px minmax(0,1fr) 80px;gap:10px;align-items:center;margin:4px 0"><span>${String(h).padStart(2, '0')}:00</span><div class="bar" style="margin:0;background:var(--card)"><i style="width:${(v / hmax) * 100}%;background:var(--gold)"></i></div><span>${money(v)}</span></div>` : '').join('') || '<p class="note">No sales.</p>'}
@@ -521,7 +563,8 @@ function settings() {
     <div><label for="posChange">Give change in</label><select id="posChange"><option value="lbp"${(s.pos || {}).changeIn !== 'mix' ? ' selected' : ''}>LBP</option><option value="mix"${(s.pos || {}).changeIn === 'mix' ? ' selected' : ''}>Whole dollars + LBP</option></select></div></div>
     <label for="posHead">Receipt header (one line each: address, phone…)</label><textarea id="posHead" rows="3">${esc((s.pos || {}).receiptHeader ?? 'Deir Qanoun El Nahr\nWhatsApp 70 628 318 · @crunchi.lb')}</textarea>
     <label for="posFoot">Receipt footer</label><input id="posFoot" value="${esc((s.pos || {}).receiptFooter ?? 'Thank you! Order online & earn points.')}">
-    <label class="check"><input type="checkbox" id="posCard" ${(s.pos || {}).card !== false ? 'checked' : ''}> Accept card at the counter</label>`)}
+    <label class="check"><input type="checkbox" id="posCard" ${(s.pos || {}).card !== false ? 'checked' : ''}> Accept card at the counter</label>
+    <label class="check"><input type="checkbox" id="posAuto" ${(s.pos || {}).autoSoldOut ? 'checked' : ''}> Show items as sold out automatically when an ingredient in their recipe reaches 0 (only turn on once your stock is accurate)</label>`)}
   ${box('Community & registration', `<label class="check"><input type="checkbox" id="sCom" ${s.communityEnabled !== false ? 'checked' : ''}> Show the community wall</label>
     <label class="check"><input type="checkbox" id="sApprove" ${s.communityApproval !== false ? 'checked' : ''}> Customer posts need my approval before they show</label>
     ${pair('sCt', 'Title', s.communityTitle, s.communityTitleAr)}${pair('sCi', 'Intro', s.communityIntro, s.communityIntroAr, true)}${pair('sTerms', 'Terms shown at registration', s.terms, s.termsAr, true)}`)}
@@ -544,7 +587,7 @@ function settings() {
       pointsPerDollar: Number(val('sRate')) || 0, rewards: parseLines(val('sRw')).map(x => ({ label: x.name, points: x.price })),
       referral: { enabled: $('#rOn').checked, referrerPoints: Number(val('rA')) || 0, newPoints: Number(val('rB')) || 0 }, postOfMonthPoints: Number(val('pom')) || 0, emailVerifyEnabled: $('#emOn').checked, emailBonusPoints: Number(val('emPts')) || 0,
       birthdayOffer: { title: val('sBt'), titleAr: val('sBtAr'), desc: val('sBd'), descAr: val('sBdAr') },
-      pos: { lbpRate: Number(val('posRate')) || 89500, roundLbp: Number(val('posRound')) || 5000, maxDiscountPct: Math.min(100, Math.max(0, Number(val('posDisc')) || 0)), changeIn: $('#posChange').value, receiptHeader: $('#posHead').value.trim(), receiptFooter: val('posFoot'), card: $('#posCard').checked },
+      pos: { lbpRate: Number(val('posRate')) || 89500, roundLbp: Number(val('posRound')) || 5000, maxDiscountPct: Math.min(100, Math.max(0, Number(val('posDisc')) || 0)), changeIn: $('#posChange').value, receiptHeader: $('#posHead').value.trim(), receiptFooter: val('posFoot'), card: $('#posCard').checked, autoSoldOut: $('#posAuto').checked },
       communityEnabled: $('#sCom').checked, communityApproval: $('#sApprove').checked, communityTitle: val('sCt'), communityTitleAr: val('sCtAr'), communityIntro: val('sCi'), communityIntroAr: val('sCiAr'), terms: val('sTerms'), termsAr: val('sTermsAr')
     }, { merge: true });
     toast('Settings saved');

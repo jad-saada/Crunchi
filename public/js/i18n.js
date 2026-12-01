@@ -60,6 +60,7 @@ const D = {
   pushDenied: ['Notifications are blocked for this site. Allow them in your browser or phone settings.', 'الإشعارات محظورة لهذا الموقع. فعّلها من إعدادات المتصفح أو الهاتف.'],
   pushIos: ['On iPhone: tap Share ⬆️ then "Add to Home Screen", open Crunchi from your Home Screen, and turn notifications on here.', 'على الآيفون: اضغط مشاركة ⬆️ ثم "إضافة إلى الشاشة الرئيسية"، افتح Crunchi من الشاشة الرئيسية وفعّل الإشعارات من هنا.'],
   pushNo: ["This browser can't show notifications. You'll still see them here.", 'هذا المتصفح لا يدعم الإشعارات. ستبقى تظهر هنا.'], pushDone: ['Notifications turned on 🔔', 'تم تفعيل الإشعارات 🔔'],
+  soldOut: ['Sold out', 'نفدت الكمية'],
   closedBtn: ['Closed · opens {t}', 'مغلق · نفتح {t}'],
   myAddrs: ['My addresses', 'عناويني'], addAddr: ['+ Add address', '+ أضف عنواناً'], newAddr: ['+ New address', '+ عنوان جديد'], deliverTo: ['Deliver to', 'التوصيل إلى'],
   addrLabel: ['Name this address', 'اسم هذا العنوان'], addrLabelPh: ['Home, Work, Grandma…', 'البيت، العمل، بيت جدّتي…'], noAddrs: ['No saved addresses yet. Save one to order faster.', 'لا عناوين محفوظة بعد. احفظ عنواناً لتطلب أسرع.'],

@@ -15,7 +15,7 @@ const nowStr = ms => new Date(ms || Date.now()).toLocaleString('en-GB', { day: '
 
 /* ---------- state ---------- */
 let user = null, me = null, shift = null, site = DEFAULT_SITE, builder = DEFAULT_BUILDER, items = [], offers = [], tab = null;
-let tk = { lines: [], customer: null, redeem: null, discount: null, note: '' };
+let tk = { lines: [], customer: null, redeem: null, discount: null, note: '' }, soldMode = false;
 let queue = LS.get(K.queue, []), failed = LS.get(K.failed, []), prefs = LS.get(K.prefs, { autoPrint: true });
 let online = navigator.onLine;
 const pos = () => site.pos || {};
@@ -120,7 +120,8 @@ function renderReg() {
   const img = p => p ? `<img src="${esc(p)}" alt="" loading="lazy" onerror="this.remove()">` : '';
   if (tab === '__offers') $('#grid').innerHTML = offers.map(o => `<button type="button" class="it" data-offer="${esc(o.id)}">${img(o.photo)}<b>${esc(en(o.title))}</b><span class="pr">${money(o.price)}</span></button>`).join('');
   else if (tab === '__build') $('#grid').innerHTML = (builder.bases || []).map((x, i) => `<button type="button" class="it" data-base="${i}">${img(x.photo)}<b>${esc(en(x.name))}</b><span class="pr">from ${money(x.price)}</span></button>`).join('');
-  else $('#grid').innerHTML = items.filter(i => i.section === tab).map(x => `<button type="button" class="it" data-item="${esc(x.id)}">${img(x.photo)}<b>${esc(en(x.name))}</b><span class="pr">${x.sizes && x.sizes.length ? 'from ' + money(Math.min(...x.sizes.map(z => z.price))) : money(x.price)}</span></button>`).join('');
+  else $('#grid').innerHTML = items.filter(i => i.section === tab).map(x => { const out = x.soldOut || x.autoOut; return `<button type="button" class="it${out ? ' out' : ''}" data-item="${esc(x.id)}">${img(x.photo)}<b>${esc(en(x.name))}</b><span class="pr">${out ? (x.autoOut && !x.soldOut ? 'SOLD OUT (stock)' : 'SOLD OUT') : x.sizes && x.sizes.length ? 'from ' + money(Math.min(...x.sizes.map(z => z.price))) : money(x.price)}</span></button>`; }).join('');
+  $('#soldBar').hidden = !soldMode;
   renderTicket();
 }
 $('#tabs').addEventListener('click', e => { const b = e.target.closest('[data-tab]'); if (b) { tab = b.dataset.tab; renderReg(); } });
@@ -135,6 +136,8 @@ $('#grid').addEventListener('click', e => {
   if (of) { const o = offers.find(x => x.id === of.dataset.offer); addLine({ name: en(o.title), nameAr: ar(o.title), detail: 'Offer', price: Number(o.price) || 0, ref: { k: 'o', id: o.id } }); return; }
   if (bs) return builderPicker(+bs.dataset.base);
   if (!it) return; const x = items.find(i => i.id === it.dataset.item);
+  if (soldMode) { const v = !x.soldOut; rpc('pos_set_sold_out', { p_item: x.id, p_sold: v }).then(() => { x.soldOut = v; renderReg(); toast(`${en(x.name)}: ${v ? 'sold out' : 'available again'}`); }).catch(e => toast(e.offline ? 'Needs internet.' : errMsg(e))); return; }
+  if (x.soldOut || x.autoOut) return toast(`${en(x.name)} is sold out${x.autoOut && !x.soldOut ? ' (an ingredient is at 0 in stock)' : ''}`);
   if (!(x.sizes && x.sizes.length) && !(x.flavors && x.flavors.length)) { addLine({ name: en(x.name), nameAr: ar(x.name), detail: '', price: Number(x.price) || 0, ref: { k: 'i', id: x.id, size: null, flavor: null } }); return; }
   itemPicker(x);
 });
@@ -378,7 +381,7 @@ async function shiftPanel() {
     <p class="sub">Opened ${nowStr(s.openedAt && (s.openedAt._ts || (s.openedAt.toMillis && s.openedAt.toMillis())))}</p>
     <div class="sum"><span>Sales</span><b>${m.sales}</b><span>Gross</span><b>${money(m.gross)}</b><span>Discounts</span><b>−${money(m.discounts)}</b><span>Net sales</span><b>${money(m.net)}</b>
     ${['cash', 'whish', 'card'].map(k => `<span>· ${k[0].toUpperCase() + k.slice(1)}</span><b>${money((by[k] || {}).total || 0)} (${(by[k] || {}).count || 0})</b>`).join('')}
-    <span>Cancelled</span><b>${m.voids} · ${money(m.voidTotal)}</b></div>
+    <span>Cancelled</span><b>${m.voids} · ${money(m.voidTotal)}</b>${m.paidOut && m.paidOut.count ? `<span>Paid out of drawer (${m.paidOut.count})</span><b>${m.paidOut.usd ? money(m.paidOut.usd) : ''}${m.paidOut.usd && m.paidOut.lbp ? ' + ' : ''}${m.paidOut.lbp ? fmtL(m.paidOut.lbp) : ''}</b>` : ''}</div>
     <div class="due"><span>Cash expected in drawer</span><span><b>${money(m.expected.usd)}</b> + <b>${fmtL(m.expected.lbp)}</b></span></div>
     <div class="two"><div><label for="kUsd">Counted USD</label><input id="kUsd" type="number" min="0" step="1" inputmode="decimal"></div><div><label for="kLbp">Counted LBP</label><input id="kLbp" type="number" min="0" step="1000" inputmode="numeric"></div></div>
     <label for="kNote">Note (optional)</label><input id="kNote" maxlength="300">
@@ -403,7 +406,7 @@ function shiftReportHTML(s, final) {
     ${L('Sales', m.sales)}${L('Gross', money(m.gross))}${L('Discounts', '-' + money(m.discounts))}<div class="r bigp"><span>NET</span><span>${money(m.net)}</span></div>
     ${['cash', 'whish', 'card'].map(k => L(k.toUpperCase(), `${money((by[k] || {}).total || 0)} (${(by[k] || {}).count || 0})`)).join('')}${L('Cancelled', `${m.voids} / ${money(m.voidTotal)}`)}<hr>
     ${L('Opening USD', money((s.opening || {}).usd || 0))}${L('Opening LBP', fmtL((s.opening || {}).lbp || 0))}${L('Cash in USD', money(m.cashIn.usd))}${L('Cash in LBP', fmtL(m.cashIn.lbp))}
-    ${L('Change out USD', money(m.changeOut.usd))}${L('Change out LBP', fmtL(m.changeOut.lbp))}<hr>${L('Expected USD', money(m.expected.usd))}${L('Expected LBP', fmtL(m.expected.lbp))}
+    ${L('Change out USD', money(m.changeOut.usd))}${L('Change out LBP', fmtL(m.changeOut.lbp))}${m.paidOut && m.paidOut.count ? L('Paid out USD', money(m.paidOut.usd)) + L('Paid out LBP', fmtL(m.paidOut.lbp)) : ''}<hr>${L('Expected USD', money(m.expected.usd))}${L('Expected LBP', fmtL(m.expected.lbp))}
     ${final ? `${L('Counted USD', money(s.counted.usd))}${L('Counted LBP', fmtL(s.counted.lbp))}<div class="r bigp"><span>Diff USD</span><span>${money(s.diff.usd)}</span></div><div class="r bigp"><span>Diff LBP</span><span>${fmtL(s.diff.lbp)}</span></div>${s.note ? `<div>Note: ${esc(s.note)}</div>` : ''}` : ''}<br>`;
 }
 
@@ -412,12 +415,41 @@ $('#moreBtn').addEventListener('click', () => {
   openModal(`<h3>Counter</h3>
     <label class="check" style="display:flex;gap:10px;align-items:center;margin:8px 0"><input type="checkbox" id="pAuto" ${prefs.autoPrint ? 'checked' : ''}> Print receipt automatically after each sale</label>
     <p class="sub">Exchange rate: ${rate().toLocaleString('en-US')} LBP per $1 · LBP rounded to ${roundL().toLocaleString('en-US')}. The owner changes these in Admin → Settings → Counter.</p>
-    ${lastReceipt ? '<button class="btn ghost" type="button" id="pLast">🖨 Reprint last receipt</button>' : ''}
+    <div class="acts" style="margin:10px 0">${shift ? '<button class="btn ghost" type="button" id="pPaid">💸 Paid out from drawer</button><button class="btn ghost" type="button" id="pSold">🚫 Mark items sold out</button><button class="btn ghost" type="button" id="pWaste">🗑 Log waste</button>' : ''}
+    ${lastReceipt ? '<button class="btn ghost" type="button" id="pLast">🖨 Reprint last receipt</button>' : ''}</div>
     ${DEMO ? '<p class="sub">Demo mode: sales are stored on this device only.</p>' : ''}
     <div style="display:flex;gap:8px;margin-top:14px;flex-wrap:wrap">${user ? '<button class="btn ghost" type="button" data-logout>Log out</button>' : ''}<a class="btn ghost" href="admin.html">Admin</a><button class="btn" type="button" data-close>Done</button></div>`);
   $('#pAuto').onchange = () => { prefs.autoPrint = $('#pAuto').checked; LS.set(K.prefs, prefs); };
   if ($('#pLast')) $('#pLast').onclick = () => printReceipt(lastReceipt);
+  if ($('#pSold')) $('#pSold').onclick = () => { closeModal(); soldMode = true; renderReg(); };
+  if ($('#pPaid')) $('#pPaid').onclick = paidOutModal;
+  if ($('#pWaste')) $('#pWaste').onclick = wasteModal;
 });
+$('#soldDone').addEventListener('click', () => { soldMode = false; renderReg(); });
+const EXP_CATS = ['Delivery', 'Supplies', 'Ingredients (small buy)', 'Packaging', 'Maintenance', 'Staff', 'Other'];
+function paidOutModal() {
+  openModal(`<h3>💸 Paid out from drawer</h3><p class="sub">Cash taken out of the drawer for the business. It's subtracted from the cash expected at closing.</p>
+    <div class="two"><div><label for="poAmt">Amount</label><input id="poAmt" type="number" min="0" step="any" inputmode="decimal" autofocus></div>
+    <div><label for="poCur">Currency</label><select id="poCur"><option>LBP</option><option>USD</option></select></div></div>
+    <label for="poCat">Category</label><select id="poCat">${EXP_CATS.map(c => `<option>${c}</option>`).join('')}</select>
+    <label for="poNote">What was it for?</label><input id="poNote" maxlength="200" placeholder="e.g. Paid delivery driver">
+    <div style="display:flex;gap:8px;margin-top:12px"><button class="btn" type="button" id="poOk" style="flex:1">Save</button><button class="btn ghost" type="button" data-close>Cancel</button></div>`);
+  $('#poOk').onclick = async () => {
+    try { await rpc('pos_paid_out', { p_amount: Number($('#poAmt').value), p_currency: $('#poCur').value, p_category: $('#poCat').value, p_note: $('#poNote').value.trim() }); closeModal(); toast('Paid out saved'); }
+    catch (e) { toast(e.offline ? 'Paid-outs need internet. Write it down and enter it when back online.' : errMsg(e)); }
+  };
+}
+async function wasteModal() {
+  let list = [];
+  try { list = await rpc('stock_list_for_staff'); } catch (e) { return toast(e.offline ? 'Needs internet.' : errMsg(e)); }
+  if (!list.length) return toast('No ingredients set up yet (Admin → Stock).');
+  openModal(`<h3>🗑 Log waste</h3><label for="wIng">Ingredient</label><select id="wIng">${list.map(i => `<option value="${esc(i.id)}" data-u="${esc(i.unit)}">${esc(i.name)} (${esc(i.unit)})</option>`).join('')}</select>
+    <label for="wQty">How much was thrown away</label><input id="wQty" type="number" min="0" step="any" inputmode="decimal" autofocus>
+    <label for="wWhy">Why?</label><input id="wWhy" maxlength="200" placeholder="Expired, dropped, burnt…">
+    <div style="display:flex;gap:8px;margin-top:12px"><button class="btn" type="button" id="wOk" style="flex:1">Save</button><button class="btn ghost" type="button" data-close>Cancel</button></div>`);
+  $('#wOk').onclick = async () => { const q = Number($('#wQty').value); if (!(q > 0)) return toast('Enter the quantity');
+    try { await rpc('stock_adjust', { p_ing: $('#wIng').value, p_delta: -q, p_type: 'waste', p_note: $('#wWhy').value.trim() }); closeModal(); toast('Waste saved'); } catch (e) { toast(errMsg(e)); } };
+}
 
 try { if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {}); } catch (e) {}
 renderNet();

@@ -160,8 +160,9 @@ const shiftSummary = id => {
   const ok = os.filter(o => o.status === 'completed'), bad = os.filter(o => o.status === 'cancelled'); const sum = (a, f) => a.reduce((t, o) => t + f(o), 0);
   const byMethod = {}; ok.forEach(o => { const k = o.payment.method; byMethod[k] = byMethod[k] || { total: 0, count: 0 }; byMethod[k].total = r2(byMethod[k].total + o.total); byMethod[k].count++; });
   const cin = { usd: sum(ok, o => num(o.payment.cashIn, 'usd')), lbp: sum(ok, o => num(o.payment.cashIn, 'lbp')) }, cout = { usd: sum(ok, o => num(o.payment.changeOut, 'usd')), lbp: sum(ok, o => num(o.payment.changeOut, 'lbp')) };
-  return { sales: ok.length, gross: r2(sum(ok, o => o.subtotal)), discounts: r2(sum(ok, o => (o.discount || {}).amount || 0)), net: r2(sum(ok, o => o.total)), byMethod, cashIn: cin, changeOut: cout,
-    voids: bad.length, voidTotal: r2(sum(bad, o => o.total)), expected: { usd: r2(num(sh.opening, 'usd') + cin.usd - cout.usd), lbp: num(sh.opening, 'lbp') + cin.lbp - cout.lbp } };
+  const po = Object.values(col('expenses')).filter(e => e.shiftId === id && e.paidFrom === 'drawer'); const pu = { usd: sum(po, e => e.currency === 'USD' ? e.amount : 0), lbp: sum(po, e => e.currency === 'LBP' ? e.amount : 0), count: po.length };
+  return { paidOut: pu, sales: ok.length, gross: r2(sum(ok, o => o.subtotal)), discounts: r2(sum(ok, o => (o.discount || {}).amount || 0)), net: r2(sum(ok, o => o.total)), byMethod, cashIn: cin, changeOut: cout,
+    voids: bad.length, voidTotal: r2(sum(bad, o => o.total)), expected: { usd: r2(num(sh.opening, 'usd') + cin.usd - cout.usd - pu.usd), lbp: num(sh.opening, 'lbp') + cin.lbp - cout.lbp - pu.lbp } };
 };
 const usage = lines => { const R = (col('recipes').all || {}), u = {}; const add = (rec, q) => (Array.isArray(rec) ? rec : []).forEach(e => { if (e.ing && Number(e.qty)) u[e.ing] = (u[e.ing] || 0) + Number(e.qty) * q; });
   (lines || []).forEach(l => { const f = l.ref, q = l.q || 1; if (!f) return; const it = ((R.items || {})[f.id]) || {}, b = R.builder || {};
@@ -174,6 +175,10 @@ const move = (ing, delta, type, ref, note, unitCost) => { const i = col('ingredi
 const applyStock = (id, o) => { let cogs = 0; for (const [ing, q] of Object.entries(usage(o.items))) cogs += move(ing, -q, 'sale', id, o.receiptNo || 'Order'); o.stockApplied = true; o.cogs = Math.round(cogs * 100) / 100; };
 const returnStock = (id, o) => { const sums = {}; Object.values(col('stock_moves')).filter(m => m.ref === id).forEach(m => { sums[m.ing] = (sums[m.ing] || 0) + m.delta; }); for (const [ing, d] of Object.entries(sums)) if (d) move(ing, -d, 'return', id, 'Cancelled ' + (o.receiptNo || '')); o.stockApplied = false; o.cogs = 0; };
 const POS = {
+  pos_paid_out({ p_amount, p_currency, p_category, p_note }) { const u = curUser(); const o = openShiftOf(u.uid); if (!o) throw new Error('Open a shift first.'); if (!(p_amount > 0)) throw new Error('Enter the amount paid out.'); if (!String(p_note || '').trim()) throw new Error('Write what the money was for.');
+    const rate = ((col('settings').site || {}).pos || {}).lbpRate || 89500; const id = newId();
+    col('expenses')[id] = { date: new Date().toISOString().slice(0, 10), category: p_category || 'Other', amount: p_amount, currency: p_currency, rate, amountUsd: r2(p_currency === 'USD' ? p_amount : p_amount / rate), note: p_note, paidFrom: 'drawer', shiftId: o[0], staffId: u.uid, by: staffName(u.uid), at: { _ts: Date.now() } }; commit(); return { id }; },
+  pos_set_sold_out({ p_item, p_sold }) { const it = col('items')[p_item]; if (!it) throw new Error('Item not found.'); it.soldOut = !!p_sold; commit(); return { ok: true }; },
   stock_receive({ p_ing, p_qty, p_total_cost, p_note }) { const i = col('ingredients')[p_ing]; if (!i) throw new Error('Ingredient not found.'); if (!(p_qty > 0)) throw new Error('Enter the quantity received.'); if (!(p_total_cost >= 0)) throw new Error('Enter what you paid (0 if free).');
     const have = Math.max(Number(i.stock) || 0, 0); i.cost = (have * (Number(i.cost) || 0) + p_total_cost) / (have + p_qty); i.lastPrice = p_total_cost / p_qty; move(p_ing, p_qty, 'purchase', '', p_note, p_total_cost / p_qty); commit(); return i; },
   stock_adjust({ p_ing, p_delta, p_type, p_note }) { if (!p_delta) throw new Error('Enter a quantity.'); if (!String(p_note || '').trim()) throw new Error('Please write a reason.'); move(p_ing, p_delta, p_type, '', p_note); commit(); return { stock: col('ingredients')[p_ing].stock }; },

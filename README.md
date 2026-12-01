@@ -83,3 +83,10 @@ Replaces the old till. Counter sales go into the same `orders` table (`source: "
 4. From then on, every **completed** sale (counter or app) deducts stock automatically (database trigger `orders_stock`) and stores its ingredient cost (`cogs`). Cancelling a completed sale puts the stock back. Low stock sends you a 🔔 notification.
 5. **Waste / adjust** and **Stock count** keep the system matching the shelves. Everything is in **History**.
 Reports show ingredient cost and gross profit (sales without a recipe count as $0 cost).
+
+## Expenses, profit & sold out
+
+- **Admin → Expenses**: rent, salaries, generator, etc. (USD or LBP, converted at the day's rate). Cash taken from the drawer at the counter (☰ → *Paid out from drawer*) lands here too and is subtracted from the expected cash at closing.
+- **Reports → Profit & loss**: sales − ingredient cost = gross profit − expenses = **net profit**.
+- **Sold out**: at the counter ☰ → *Mark items sold out*, tap items to switch them off/on. The app shows "Sold out" and the database refuses app orders for them. Optional (Settings → Counter): mark items sold out automatically when a recipe ingredient reaches 0.
+- Cashiers can log **waste** from the counter (☰ → *Log waste*).
