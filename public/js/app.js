@@ -1,4 +1,5 @@
-import { auth, db, fs, onAuthStateChanged, signOut, register, login, changePassword, uploadPhoto, emailVerify, resetPassword, $, money, esc, toast, errMsg, todayMMDD, offerLive, applyColors, shortId, openState, fmtTime } from './fb.js';
+import { pushState, turnOnPush, turnOffPush, resyncPush } from './push.js';
+import { auth, db, fs, onAuthStateChanged, signOut, register, login, changePassword, uploadPhoto, emailVerify, resetPassword, savePushSub, removePushSub, $, money, esc, toast, errMsg, todayMMDD, offerLive, applyColors, shortId, openState, fmtTime } from './fb.js';
 import { t, tx, en, L, lang, setLang, applyLang } from './i18n.js';
 const { doc, collection, onSnapshot, query, where, orderBy, limit, addDoc, setDoc, updateDoc, serverTimestamp, increment, arrayUnion, arrayRemove } = fs;
 
@@ -43,7 +44,8 @@ function renderShell() {
   <div><b>${t('openDaily')}</b>${st.open && st.until ? ` · <span style="color:var(--gold)">${t('openNow', { t: fmtTime(st.until, AR()) })}</span>` : ''}<br>${hoursText() || esc(site.hours || '')}<br>${esc(L(site, 'address'))}</div>
   <div>${t('callUs')}: <span dir="ltr">${esc(site.whatsapp || '')}</span>${site.instagram ? `<br><a style="color:var(--gold)" href="https://instagram.com/${esc(site.instagram)}">@${esc(site.instagram)}</a>` : ''}</div>`;
   $('#placeBtn').disabled = !st.open;
-  $('#placeBtn').textContent = user ? t('placeOrder') : t('loginToOrder');
+  const opensTxt = st.at ? (st.nextDay === 0 ? t('opensAt', { t: fmtTime(st.at, AR()) }) : t('opensDay', { d: t('days')[st.nextDow], t: fmtTime(st.at, AR()) })) : t('laterTxt');
+  $('#placeBtn').textContent = !st.open ? (st.paused ? t('paused').split('.')[0] : t('closedBtn', { t: opensTxt })) : user ? t('placeOrder') : t('loginToOrder');
   $('#orderNote').hidden = !!user;
   $('#acctBtn').textContent = user ? t('myCrunchi') : t('login');
   $('#forgot2').href = `https://wa.me/${waNum()}?text=${encodeURIComponent('Hi Crunchi, I forgot my app password. My phone number is: ')}`;
@@ -249,7 +251,7 @@ $('#fReg').addEventListener('submit', async e => {
 
 let reviewed = new Set(), hist = [], minePending = [];
 onAuthStateChanged(auth, u => {
-  user = u; subs.splice(0).forEach(f => f()); me = null; hist = []; minePending = []; chosenAddr = null; pin = null; addrEdit = null;
+  user = u; watchNotifs(); resyncPush(savePushSub); subs.splice(0).forEach(f => f()); me = null; hist = []; minePending = []; chosenAddr = null; pin = null; addrEdit = null;
   $('#account').hidden = !u; renderShell(); renderCommunity(true); renderFeed();
   if (!u) return;
   let first = true;
@@ -294,6 +296,53 @@ function renderHistory(list) {
 }
 $('#history').addEventListener('click', e => { const r = e.target.closest('[data-re]'); if (!r) return; hist[+r.dataset.re].items.forEach(x => { for (let k = 0; k < x.q; k++) add({ name: x.name, nameAr: x.nameAr || x.name, detail: x.detail, detailAr: x.detailAr || x.detail, price: x.price }); }); location.hash = 'order'; });
 
+
+
+/* ---------- notifications (bell inbox + phone alerts) ---------- */
+let notifs = [], notifUnsub = null, notifFirst = true;
+const NSEEN = 'crunchiNotifSeen';
+try { if (!localStorage.getItem(NSEEN)) localStorage.setItem(NSEEN, String(Date.now())); } catch (e) {} // first visit: older history counts as read
+const nTs = n => (n.createdAt && n.createdAt.toDate ? n.createdAt.toDate().getTime() : 0);
+const seenAt = () => { try { return Number(localStorage.getItem(NSEEN)) || 0; } catch (e) { return 0; } };
+const N_ICON = { item: '🆕', offer: '🏷️', post: '💬', approved: '✅', points: '⭐', order: '🛎' };
+function watchNotifs() {
+  if (notifUnsub) notifUnsub(); notifFirst = true;
+  notifUnsub = onSnapshot(query(collection(db, 'notifications'), where('uid', 'in', user ? ['all', user.uid] : ['all']), orderBy('createdAt', 'desc'), limit(30)), s => {
+    const list = s.docs.map(d => ({ id: d.id, ...d.data() }));
+    if (!notifFirst) { const known = new Set(notifs.map(n => n.id)); const fresh = list.find(n => !known.has(n.id)); if (fresh) toast((N_ICON[fresh.type] || '🔔') + ' ' + (AR() ? fresh.titleAr || fresh.title : fresh.title)); }
+    notifFirst = false;
+    notifs = list; renderBell();
+  });
+}
+function renderBell() {
+  const since = seenAt(), unread = notifs.filter(n => nTs(n) > since).length;
+  $('#bellCount').hidden = !unread; $('#bellCount').textContent = unread > 9 ? '9+' : unread;
+  if (!$('#notifs').classList.contains('on')) return;
+  $('#notifList').innerHTML = notifs.length ? notifs.map(n => `<button type="button" class="nf ${nTs(n) > since ? 'unread' : ''}" data-link="${esc(n.link || '')}"><span class="i">${N_ICON[n.type] || '🔔'}</span><span><b>${esc(AR() ? n.titleAr || n.title : n.title)}</b><small>${esc(AR() ? n.bodyAr || n.body : n.body || '')}</small><small>${n.createdAt ? n.createdAt.toDate().toLocaleString(AR() ? 'ar-LB' : undefined, { dateStyle: 'medium', timeStyle: 'short' }) : ''}</small></span></button>`).join('') : `<div class="empty">${t('noNotifs')}</div>`;
+}
+async function renderPushBox() {
+  const st = await pushState();
+  $('#pushBox').innerHTML = st === 'on' ? `${t('pushOn')} <button type="button" class="btn ghost small" id="pushOff">${t('pushTurnOff')}</button>`
+    : st === 'off' ? `${t('pushOff')}<br><button type="button" class="btn small" id="pushOn">${t('pushTurnOn')}</button>`
+    : t({ denied: 'pushDenied', 'ios-install': 'pushIos', unsupported: 'pushNo' }[st]);
+}
+$('#bellBtn').addEventListener('click', () => {
+  $('#notifs').classList.add('on'); renderBell(); renderPushBox();
+  const top = notifs[0]; if (top) { try { localStorage.setItem(NSEEN, String(Math.max(seenAt(), nTs(top)))); } catch (e) {} }
+  setTimeout(() => { $('#bellCount').hidden = true; }, 0);
+});
+$('#notifList').addEventListener('click', e => {
+  const b = e.target.closest('[data-link]'); if (!b) return; const l = b.dataset.link; $('#notifs').classList.remove('on');
+  if (/^admin\.html/.test(l)) location.href = l; else if (/^#[\w-]*$/.test(l)) location.hash = l.slice(1);
+});
+$('#pushBox').addEventListener('click', async e => {
+  try {
+    if (e.target.id === 'pushOn') { e.target.disabled = true; await turnOnPush(savePushSub); toast(t('pushDone')); }
+    if (e.target.id === 'pushOff') { await turnOffPush(removePushSub); }
+  } catch (err) { toast(err.message === 'denied' ? t('pushDenied') : errMsg(err)); }
+  renderPushBox();
+});
+setInterval(renderShell, 60000); // flip the order button open/closed on time
 
 /* ---------- saved addresses ---------- */
 const myAddrs = () => (me && Array.isArray(me.addresses) ? me.addresses : []);

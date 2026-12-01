@@ -148,4 +148,6 @@ export async function resetPassword(action, payload = {}) {
   if (!resetPending || resetPending.p !== p || String(payload.code).trim() !== resetPending.code) throw new Error('Wrong code.');
   u.pw = await hash(payload.password); resetPending = null; persist(); return { ok: true };
 }
+export async function savePushSub() { throw new Error('Phone notifications work in the live app, not in the demo.'); }
+export async function removePushSub() {}
 export async function uploadPhoto(file) { return shrinkImage(file, 700, false); }

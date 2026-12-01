@@ -1,7 +1,7 @@
 // Shared setup + helpers for the customer app and the admin panel.
 // Uses the real Firebase backend when js/config.js is filled in, otherwise a demo that runs on this device.
-import { DEMO, auth, db, fs, onAuthStateChanged, signOut, register, login, changePassword, adminSetPassword, uploadPhoto, emailVerify, resetPassword } from './backend.js';
-export { DEMO, auth, db, fs, onAuthStateChanged, signOut, register, login, changePassword, adminSetPassword, uploadPhoto, emailVerify, resetPassword };
+import { DEMO, auth, db, fs, onAuthStateChanged, signOut, register, login, changePassword, adminSetPassword, uploadPhoto, emailVerify, resetPassword, savePushSub, removePushSub } from './backend.js';
+export { DEMO, auth, db, fs, onAuthStateChanged, signOut, register, login, changePassword, adminSetPassword, uploadPhoto, emailVerify, resetPassword, savePushSub, removePushSub };
 export { normPhone } from './util.js';
 
 // Admins are listed in the admins collection (rules check the same list).
@@ -46,8 +46,9 @@ export const fmtTime = (s, ar) => { const v = mins(s) % 1440, h = Math.floor(v /
 export function openState(site) {
   if (site.open === false) return { open: false, paused: true };
   const sc = site.schedule; if (!sc || !sc.auto || !Array.isArray(sc.days)) return { open: true };
-  const now = new Date(new Date().toLocaleString('en-US', { timeZone: 'Asia/Beirut' }));
-  const cur = now.getHours() * 60 + now.getMinutes(), dow = now.getDay();
+  // Beirut wall-clock time without parsing a date string (iPhone Safari can't parse "12/1/2026, 3:45 PM")
+  const parts = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: 'Asia/Beirut', hourCycle: 'h23', hour: '2-digit', minute: '2-digit', weekday: 'short' }).formatToParts(new Date()).map(x => [x.type, x.value]));
+  const cur = (Number(parts.hour) % 24) * 60 + Number(parts.minute), dow = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].indexOf(parts.weekday);
   const win = d => { const s = mins(d.open); let e = mins(d.close); if (e <= s) e += 1440; return [s, e]; };
   const today = sc.days[dow], prev = sc.days[(dow + 6) % 7];
   if (today && !today.closed) { const [s, e] = win(today); if (cur >= s && cur < e) return { open: true, until: today.close }; }

@@ -1,3 +1,5 @@
+import { pushState, turnOnPush, turnOffPush } from './push.js';
+import { savePushSub, removePushSub } from './fb.js';
 import { auth, db, fs, onAuthStateChanged, signOut, $, money, esc, toast, errMsg, login, adminSetPassword, isAdmin, shortId, ago, stars, normPhone, uploadPhoto, parseLines, toLines, parseSizes, toSizes, parseList, DEFAULT_SITE, DEFAULT_BUILDER, DEFAULT_ITEMS, DEFAULT_OFFERS, applyColors, STATUS, todayMMDD } from './fb.js';
 const { doc, collection, onSnapshot, query, where, orderBy, limit, getDocs, getDoc, setDoc, addDoc, updateDoc, deleteDoc, runTransaction, increment, serverTimestamp, Timestamp, getCountFromServer, writeBatch } = fs;
 let me = null, posts = [], pendingPosts = [];
@@ -51,6 +53,23 @@ document.addEventListener('keydown', e => { if (e.key === 'Escape' && $('#sheet'
 const head = t => `<div class="row" style="align-items:center;margin-bottom:8px"><h3 class="big" style="font-size:24px">${esc(t)}</h3><button class="btn ghost small" type="button" data-close aria-label="Close">✕</button></div>`;
 const val = id => $('#' + id).value.trim();
 
+/* ---------- phone alerts for new orders ---------- */
+async function adminPushBox() {
+  const box = $('#adminPush'); if (!box) return; const st = await pushState();
+  box.innerHTML = st === 'on' ? '🔔 <b>Phone alerts are on</b> for this device. You get a notification for every new order, even with the app closed. <button type="button" class="btn ghost small" id="aPushOff">Turn off</button>'
+    : st === 'off' ? '🔕 Get a phone notification for every new order, even when this page is closed.<br><button type="button" class="btn small" id="aPushOn">🔔 Turn on order alerts on this device</button>'
+    : st === 'denied' ? 'Notifications are blocked for this site on this device. Allow them in the browser or phone settings, then reload.'
+    : st === 'ios-install' ? 'On iPhone: open the app link in Safari, tap Share ⬆️ → "Add to Home Screen", open Crunchi from the Home Screen, log in, then turn on order alerts in 🔔.'
+    : "This browser can't show notifications.";
+}
+document.addEventListener('click', async e => {
+  if (e.target.id !== 'aPushOn' && e.target.id !== 'aPushOff') return;
+  try { e.target.disabled = true; if (e.target.id === 'aPushOn') { await turnOnPush(savePushSub); toast('Order alerts on 🔔'); } else await turnOffPush(removePushSub); }
+  catch (err) { toast(err.message === 'denied' ? 'Notifications were not allowed.' : errMsg(err)); }
+  adminPushBox();
+});
+try { if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {}); } catch (e) {}
+
 /* ---------- dashboard ---------- */
 async function dash() {
   V('<h2>Dashboard</h2><p class="sub">Last 7 days.</p><div class="empty">Loading…</div>');
@@ -80,7 +99,8 @@ function renderOrders() {
   <div class="row"><b>Total</b><b class="p">${money(o.total)}</b></div>
   <div class="row" style="align-items:center"><span>${o.payment === 'whish' ? `<span class="pill">Whish</span>${o.whishRef ? ` ref <b>${esc(o.whishRef)}</b>` : ''}` : '<span class="pill">Cash</span>'} ${o.paid ? '<span class="pill ready">Paid</span>' : '<span class="pill">Not paid</span>'}</span><button class="btn ghost small" data-paid="${o.id}" data-v="${o.paid ? '' : '1'}">${o.paid ? 'Mark unpaid' : 'Mark paid'}</button></div>
   <div class="acts">${o.status === 'new' ? `<button class="btn small" data-st="preparing" data-id="${o.id}">Start preparing</button>` : ''}${o.status !== 'ready' ? `<button class="btn small" data-st="ready" data-id="${o.id}">Ready</button>` : ''}<button class="btn small" data-done="${o.id}">Complete + points</button><button class="btn danger small" data-st="cancelled" data-id="${o.id}">Cancel</button></div></div>`;
-  V(`<h2>Live orders</h2><p class="sub">New orders appear here with a sound. Keep this page open during opening hours.</p><div class="grid">${live.length ? live.map(card).join('') : '<div class="empty">No open orders.</div>'}</div>`);
+  V(`<h2>Live orders</h2><p class="sub">New orders appear here with a sound while this page is open.</p><div class="pushbox" id="adminPush" style="max-width:560px"></div><div class="grid">${live.length ? live.map(card).join('') : '<div class="empty">No open orders.</div>'}</div>`);
+  adminPushBox();
 }
 $('#view').addEventListener('click', async e => {
   const st = e.target.closest('[data-st]'); const dn = e.target.closest('[data-done]');

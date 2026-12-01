@@ -124,6 +124,8 @@ export async function adminSetPassword(uid, password) { await callFn('admin-set-
 export async function emailVerify(action, payload = {}) { return callFn('email-verify', { action, ...payload }); }
 export async function resetPassword(action, payload = {}) { return callFn('password-reset', { action, ...payload, phone: normPhone(payload.phone) }); }
 
+export async function savePushSub(sub) { const { error } = await sb.rpc('save_push_sub', { p_sub: sub }); if (error) throw fail(error); }
+export async function removePushSub(endpoint) { await sb.rpc('remove_push_sub', { p_endpoint: endpoint }); }
 export async function uploadPhoto(file, folder = 'photos') {
   const blob = await shrinkImage(file, 1200, true);
   const path = `${folder === 'posts' ? 'posts' : 'photos'}/${cur ? cur.uid : 'anon'}/${Date.now()}.jpg`;
