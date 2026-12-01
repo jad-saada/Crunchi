@@ -74,3 +74,12 @@ Replaces the old till. Counter sales go into the same `orders` table (`source: "
 **Daily use**: Open shift (count the drawer) → sell → Shift → enter counted USD and LBP → Close shift (prints the Z report). Owner sees everything in Admin → **Reports** (CSV export for the accountant).
 
 **No internet**: sales keep working and are saved on the device, then sync automatically (the top pill shows how many are waiting). Opening/closing a shift, member lookup and cancelling need internet. Don't clear the browser data on the counter device while sales are waiting.
+
+## Stock & costs (Admin → Stock)
+
+1. **Ingredients**: add what you buy (Nutella in g, milk in ml, cups in pcs) with a "warn me at" level.
+2. **Receive stock** each time you buy: quantity + total paid. The average cost updates itself.
+3. **Recipes & costs**: for each item (and each size / flavor, builder base / flavor / topping, offer) list what it uses. You see the cost and margin live.
+4. From then on, every **completed** sale (counter or app) deducts stock automatically (database trigger `orders_stock`) and stores its ingredient cost (`cogs`). Cancelling a completed sale puts the stock back. Low stock sends you a 🔔 notification.
+5. **Waste / adjust** and **Stock count** keep the system matching the shelves. Everything is in **History**.
+Reports show ingredient cost and gross profit (sales without a recipe count as $0 cost).

@@ -1,11 +1,12 @@
 import { pushState, turnOnPush, turnOffPush } from './push.js';
 import { savePushSub, removePushSub } from './fb.js';
+import { rpc } from './fb.js';
 import { auth, db, fs, onAuthStateChanged, signOut, $, money, esc, toast, errMsg, login, adminSetPassword, isAdmin, shortId, ago, stars, normPhone, uploadPhoto, parseLines, toLines, parseSizes, toSizes, parseList, DEFAULT_SITE, DEFAULT_BUILDER, DEFAULT_ITEMS, DEFAULT_OFFERS, applyColors, STATUS, todayMMDD } from './fb.js';
 const { doc, collection, onSnapshot, query, where, orderBy, limit, getDocs, getDoc, setDoc, addDoc, updateDoc, deleteDoc, runTransaction, increment, serverTimestamp, Timestamp, getCountFromServer, writeBatch } = fs;
 let me = null, posts = [], pendingPosts = [];
 
-const TABS = [['dash', 'Dashboard'], ['reports', 'Reports'], ['orders', 'Orders'], ['menu', 'Menu'], ['offers', 'Offers'], ['community', 'Community'], ['customers', 'Customers'], ['settings', 'Settings']];
-let tab = 'orders', site = {}, builder = {}, items = [], offers = [], live = [], customers = [];
+const TABS = [['dash', 'Dashboard'], ['reports', 'Reports'], ['orders', 'Orders'], ['menu', 'Menu'], ['offers', 'Offers'], ['stock', 'Stock'], ['community', 'Community'], ['customers', 'Customers'], ['settings', 'Settings']];
+let tab = (location.hash.slice(1).match(/^(dash|reports|orders|menu|offers|stock|community|customers|settings)$/) || [])[0] || 'orders', site = {}, builder = {}, items = [], offers = [], live = [], customers = [];
 const subs = [];
 
 /* ---------- login ---------- */
@@ -42,7 +43,7 @@ onAuthStateChanged(auth, async u => {
 $('#tabs').addEventListener('click', e => { const t = e.target.closest('[data-tab]'); if (!t) return; tab = t.dataset.tab; document.querySelectorAll('[data-tab]').forEach(x => x.setAttribute('aria-pressed', x === t)); render(); });
 const rerender = tabs => { if (tabs.includes(tab) && !$('#sheet').classList.contains('on')) render(); };
 function beep() { try { const a = new AudioContext(), o = a.createOscillator(); o.frequency.value = 880; o.connect(a.destination); o.start(); o.stop(a.currentTime + 0.25); } catch (e) {} }
-function render() { ({ dash, reports, orders: renderOrders, menu, offers: renderOffers, community, customers: renderCustomers, settings })[tab](); }
+function render() { ({ dash, reports, stock, orders: renderOrders, menu, offers: renderOffers, community, customers: renderCustomers, settings })[tab](); }
 const V = html => { $('#view').innerHTML = html; };
 
 /* ---------- sheet ---------- */
@@ -91,6 +92,169 @@ async function dash() {
 }
 
 /* ---------- orders ---------- */
+/* ---------- stock & costs ---------- */
+let stockSub = 'ing', ings = [], recipes = null;
+const UNITS = ['g', 'ml', 'pcs'];
+const qfmt = n => (Math.round((Number(n) || 0) * 1000) / 1000).toLocaleString('en-US');
+const ingName = id => (ings.find(i => i.id === id) || {}).name || '(deleted)';
+const ingCost = id => Number((ings.find(i => i.id === id) || {}).cost) || 0;
+const recCost = rec => (rec || []).reduce((t, e) => t + ingCost(e.ing) * (Number(e.qty) || 0), 0);
+async function loadStock() {
+  const [a, r] = await Promise.all([getDocs(collection(db, 'ingredients')), getDoc(doc(db, 'recipes', 'all'))]);
+  ings = a.docs.map(d => ({ id: d.id, ...d.data() })).filter(i => i.active !== false).sort((x, y) => String(x.name).localeCompare(y.name));
+  recipes = r.exists() ? r.data() : {}; recipes.items ||= {}; recipes.builder ||= {}; recipes.offers ||= {};
+  ['bases', 'flavors', 'toppings'].forEach(k => { recipes.builder[k] ||= {}; });
+}
+async function stock() {
+  const vw = $('#view'); vw.onclick = vw.onchange = vw.oninput = null;
+  V('<h2>Stock</h2><div class="empty">Loading…</div>');
+  await loadStock(); if (tab !== 'stock') return;
+  const subs = [['ing', 'Ingredients'], ['rec', 'Recipes & costs'], ['hist', 'History']];
+  const head = `<h2>Stock</h2><p class="sub">Stock goes down automatically when a sale is completed (counter or app) using each item's recipe, and comes back if the sale is cancelled.</p>
+    <div class="acts" style="margin:12px 0">${subs.map(([k, l]) => `<button class="chip" type="button" data-ss="${k}" aria-pressed="${stockSub === k}">${l}</button>`).join('')}</div>`;
+  if (stockSub === 'ing') {
+    const value = ings.reduce((t, i) => t + Math.max(Number(i.stock) || 0, 0) * (Number(i.cost) || 0), 0);
+    const low = ings.filter(i => i.lowAt != null && i.lowAt !== '' && Number(i.stock) <= Number(i.lowAt));
+    V(head + `<div class="stats"><div class="stat">Stock value<b>${money(value)}</b></div><div class="stat">Ingredients<b>${ings.length}</b></div><div class="stat">Low or out<b style="${low.length ? 'color:var(--bad)' : ''}">${low.length}</b></div></div>
+      <div class="acts" style="margin:14px 0"><button class="btn small" type="button" id="stRecv">+ Receive stock</button><button class="btn ghost small" type="button" id="stWaste">Waste / adjust</button><button class="btn ghost small" type="button" id="stCount">Stock count</button><button class="btn ghost small" type="button" id="stNew">+ New ingredient</button></div>
+      <div class="scroll"><table><thead><tr><th>Ingredient</th><th class="num">In stock</th><th class="num">Low at</th><th class="num">Avg cost</th><th class="num">Value</th><th></th></tr></thead><tbody>
+      ${ings.length ? ings.map(i => { const st = Number(i.stock) || 0, isLow = i.lowAt != null && i.lowAt !== '' && st <= Number(i.lowAt);
+        return `<tr><td><b>${esc(i.name)}</b> ${st <= 0 ? '<span class="pill cancelled">out</span>' : isLow ? '<span class="pill new">low</span>' : ''}</td><td class="num" style="${st < 0 ? 'color:var(--bad)' : ''}">${qfmt(st)} ${esc(i.unit)}</td><td class="num">${i.lowAt != null && i.lowAt !== '' ? qfmt(i.lowAt) + ' ' + esc(i.unit) : '—'}</td>
+        <td class="num">${money((Number(i.cost) || 0) * (i.unit === 'pcs' ? 1 : 1000)).replace('$', '$')}/${i.unit === 'pcs' ? 'pc' : i.unit === 'g' ? 'kg' : 'L'}</td><td class="num">${money(Math.max(st, 0) * (Number(i.cost) || 0))}</td><td><button class="btn ghost small" type="button" data-ied="${esc(i.id)}">Edit</button></td></tr>`; }).join('')
+        : '<tr><td colspan="6">No ingredients yet. Add what you buy: Nutella, milk, crepe batter, cups…</td></tr>'}</tbody></table></div>
+      <p class="note">Negative stock means more was sold than was recorded as received. Record purchases or do a stock count to fix it.</p>`);
+    const ingSel = id => `<select id="${id}">${ings.map(i => `<option value="${esc(i.id)}">${esc(i.name)} (${esc(i.unit)})</option>`).join('')}</select>`;
+    const unitHint = () => { const sel = $('#rIng'); const i = ings.find(x => x.id === (sel ? sel.value : ings[0] && ings[0].id)) || {}; return i.unit === 'g' ? 'grams (1 kg = 1000)' : i.unit === 'ml' ? 'ml (1 L = 1000)' : 'pieces'; };
+    $('#stNew').onclick = () => ingSheet(null);
+    $('#view').querySelectorAll('[data-ied]').forEach(b => { b.onclick = () => ingSheet(ings.find(i => i.id === b.dataset.ied)); });
+    $('#stRecv').onclick = () => {
+      if (!ings.length) return toast('Add an ingredient first');
+      openSheet(head2('Receive stock') + `<label for="rIng">Ingredient</label>${ingSel('rIng')}<label for="rQty">Quantity received, in <span id="rU">${unitHint()}</span></label><input id="rQty" type="number" min="0" step="any" inputmode="decimal">
+        <label for="rCost">Total paid ($)</label><input id="rCost" type="number" min="0" step="0.01" inputmode="decimal"><label for="rNote">Supplier / note</label><input id="rNote" maxlength="200">
+        <p class="note" id="rPer"></p><button class="btn" type="button" id="rOk" style="margin-top:12px">Save purchase</button>`);
+      const per = () => { const q = Number($('#rQty').value), c = Number($('#rCost').value); const i = ings.find(x => x.id === $('#rIng').value) || {}; $('#rU').textContent = unitHint(); $('#rPer').textContent = q > 0 && c >= 0 ? `= ${money(c / q * (i.unit === 'pcs' ? 1 : 1000))} per ${i.unit === 'pcs' ? 'piece' : i.unit === 'g' ? 'kg' : 'litre'}` : ''; };
+      $('#sheetBox').oninput = per; $('#rIng').onchange = per;
+      $('#rOk').onclick = async () => { try { await rpc('stock_receive', { p_ing: $('#rIng').value, p_qty: Number($('#rQty').value), p_total_cost: Number($('#rCost').value), p_note: val('rNote') }); toast('Stock received'); closeSheet(); } catch (e) { toast(errMsg(e)); } };
+    };
+    $('#stWaste').onclick = () => {
+      if (!ings.length) return toast('Add an ingredient first');
+      openSheet(head2('Waste / adjust') + `<label for="rIng">Ingredient</label>${ingSel('rIng')}<div class="acts" style="margin-top:10px"><button class="chip" type="button" data-wt="waste" aria-pressed="true">Waste (thrown away)</button><button class="chip" type="button" data-wt="adjust" aria-pressed="false">Correction (+ or −)</button></div>
+        <label for="wQty">Quantity, in <span id="rU">${unitHint()}</span></label><input id="wQty" type="number" step="any" inputmode="decimal" placeholder="e.g. 200"><label for="wWhy">Reason</label><input id="wWhy" maxlength="200" placeholder="Expired, dropped, staff meal…">
+        <button class="btn" type="button" id="wOk" style="margin-top:12px">Save</button>`);
+      let wt = 'waste';
+      $('#rIng').onchange = () => { $('#rU').textContent = unitHint(); };
+      $('#sheetBox').querySelectorAll('[data-wt]').forEach(b => { b.onclick = () => { wt = b.dataset.wt; $('#sheetBox').querySelectorAll('[data-wt]').forEach(x => x.setAttribute('aria-pressed', x === b)); $('#wQty').placeholder = wt === 'waste' ? 'e.g. 200' : 'e.g. -200 or 150'; }; });
+      $('#wOk').onclick = async () => { const q = Number($('#wQty').value); if (!q) return toast('Enter a quantity');
+        try { await rpc('stock_adjust', { p_ing: $('#rIng').value, p_delta: wt === 'waste' ? -Math.abs(q) : q, p_type: wt, p_note: val('wWhy') }); toast('Saved'); closeSheet(); } catch (e) { toast(errMsg(e)); } };
+    };
+    $('#stCount').onclick = () => {
+      if (!ings.length) return toast('Add an ingredient first');
+      openSheet(head2('Stock count') + `<p class="note">Count what is really on the shelves. Leave a line empty to skip it. Differences are saved in History.</p>
+        <div class="scroll"><table><thead><tr><th>Ingredient</th><th class="num">System</th><th class="num">Counted</th></tr></thead><tbody>${ings.map(i => `<tr><td>${esc(i.name)}</td><td class="num">${qfmt(i.stock)} ${esc(i.unit)}</td><td class="num"><input data-cnt="${esc(i.id)}" type="number" min="0" step="any" inputmode="decimal" style="width:110px;margin:0"></td></tr>`).join('')}</tbody></table></div>
+        <label for="cNote">Note</label><input id="cNote" maxlength="200" placeholder="e.g. Monday count"><button class="btn" type="button" id="cOk" style="margin-top:12px">Save count</button>`);
+      $('#cOk').onclick = async () => {
+        const counts = [...$('#sheetBox').querySelectorAll('[data-cnt]')].filter(x => x.value !== '').map(x => ({ ing: x.dataset.cnt, qty: Number(x.value) }));
+        if (!counts.length) return toast('Enter at least one count');
+        try { const r = await rpc('stock_count', { p_counts: counts, p_note: val('cNote') }); toast(`${r.changed} changed · value difference ${money(r.valueDiff)}`); closeSheet(); } catch (e) { toast(errMsg(e)); }
+      };
+    };
+  } else if (stockSub === 'rec') {
+    renderRecipes(head);
+  } else {
+    const ms2 = (await getDocs(query(collection(db, 'stock_moves'), orderBy('at', 'desc'), limit(300)))).docs.map(d => d.data());
+    if (tab !== 'stock' || stockSub !== 'hist') return;
+    const TYPE = { sale: 'Sale', return: 'Sale cancelled', purchase: 'Purchase', waste: 'Waste', adjust: 'Correction', count: 'Stock count' };
+    V(head + `<div class="acts" style="margin-bottom:10px"><select id="hIng" style="width:auto"><option value="">All ingredients</option>${ings.map(i => `<option value="${esc(i.id)}">${esc(i.name)}</option>`).join('')}</select>
+      <select id="hType" style="width:auto"><option value="">All types</option>${Object.entries(TYPE).map(([k, l]) => `<option value="${k}">${l}</option>`).join('')}</select></div><div id="hList"></div><p class="note">Latest 300 movements.</p>`);
+    const draw = () => { const fi = $('#hIng').value, ft = $('#hType').value; const l = ms2.filter(m => (!fi || m.ing === fi) && (!ft || m.type === ft));
+      $('#hList').innerHTML = `<div class="scroll"><table><thead><tr><th>When</th><th>Ingredient</th><th>Type</th><th class="num">Change</th><th class="num">After</th><th>Note</th><th>By</th></tr></thead><tbody>${l.length ? l.map(m => `<tr><td>${m.at ? m.at.toDate().toLocaleString() : ''}</td><td>${esc(m.ingName)}</td><td>${TYPE[m.type] || esc(m.type)}</td><td class="num" style="color:${m.delta < 0 ? 'var(--bad)' : '#7FE0A8'}">${m.delta > 0 ? '+' : ''}${qfmt(m.delta)} ${esc(m.unit || '')}</td><td class="num">${qfmt(m.after)}</td><td>${esc(m.note || '')}</td><td>${esc(m.by || '')}</td></tr>`).join('') : '<tr><td colspan="7">No movements.</td></tr>'}</tbody></table></div>`; };
+    $('#hIng').onchange = draw; $('#hType').onchange = draw; draw();
+  }
+  $('#view').querySelectorAll('[data-ss]').forEach(b => { b.onclick = () => { stockSub = b.dataset.ss; stock(); }; });
+}
+const head2 = t => `<div class="row" style="align-items:center;margin-bottom:8px"><h3 class="big" style="font-size:24px">${esc(t)}</h3><button class="btn ghost small" type="button" data-close aria-label="Close">✕</button></div>`;
+function ingSheet(i) {
+  const x = i || { name: '', unit: 'g', cost: 0, lowAt: '' };
+  const per = x.unit === 'pcs' ? 1 : 1000;
+  openSheet(head2(i ? 'Edit ingredient' : 'New ingredient') + `<label for="iName">Name</label><input id="iName" value="${esc(x.name)}" placeholder="e.g. Nutella" maxlength="60">
+    <label for="iUnit">Counted in</label><select id="iUnit">${UNITS.map(u => `<option value="${u}"${u === x.unit ? ' selected' : ''}>${u === 'g' ? 'grams (g)' : u === 'ml' ? 'millilitres (ml)' : 'pieces (pcs)'}</option>`).join('')}</select>
+    <label for="iCost">Cost per <span id="iPer">${x.unit === 'pcs' ? 'piece' : x.unit === 'g' ? 'kg' : 'litre'}</span> ($)</label><input id="iCost" type="number" min="0" step="0.01" value="${x.cost ? Math.round(x.cost * per * 10000) / 10000 : ''}" placeholder="Set automatically when you receive stock">
+    <label for="iLow">Warn me when stock falls to (in its unit, optional)</label><input id="iLow" type="number" min="0" step="any" value="${x.lowAt ?? ''}">
+    ${i ? `<p class="note">In stock: ${qfmt(x.stock)} ${esc(x.unit)}. Quantities change only through Receive, Waste and Stock count.</p>` : '<p class="note">Starts at 0. Use "Receive stock" or "Stock count" to set what you have.</p>'}
+    <div class="acts" style="margin-top:12px"><button class="btn" type="button" id="iOk">Save</button>${i ? '<button class="btn ghost" type="button" id="iOff">Remove</button>' : ''}</div>`);
+  $('#iUnit').onchange = () => { const u = $('#iUnit').value; $('#iPer').textContent = u === 'pcs' ? 'piece' : u === 'g' ? 'kg' : 'litre'; };
+  $('#iOk').onclick = async () => {
+    const name = val('iName'), unit = $('#iUnit').value, c = $('#iCost').value === '' ? null : Number($('#iCost').value) / (unit === 'pcs' ? 1 : 1000), low = $('#iLow').value === '' ? null : Number($('#iLow').value);
+    if (!name) return toast('Enter a name');
+    if (ings.some(o => o.name.toLowerCase() === name.toLowerCase() && (!i || o.id !== i.id))) return toast('An ingredient with this name already exists');
+    try {
+      if (i) await updateDoc(doc(db, 'ingredients', i.id), { name, unit, lowAt: low, ...(c != null ? { cost: c } : {}) });
+      else await setDoc(doc(collection(db, 'ingredients')), { name, unit, cost: c || 0, lowAt: low, stock: 0, active: true });
+      toast('Saved'); closeSheet();
+    } catch (e) { toast(errMsg(e)); }
+  };
+  if ($('#iOff')) $('#iOff').onclick = async e => { if (!confirmTwice(e.target)) return; await updateDoc(doc(db, 'ingredients', i.id), { active: false }); toast('Removed'); closeSheet(); };
+}
+// Recipe editors. Keys: items|<id>|base, items|<id>|sizes|<label>, items|<id>|flavors|<flavor>, builder|bases|<name>, builder|flavors|<name>, builder|toppings|<name>, offers|<id>
+const rGet = path => { const k = path.split('|'); let o = recipes; for (const p of k.slice(0, -1)) { o[p] ||= {}; o = o[p]; } return o[k[k.length - 1]] ||= []; };
+const rSet = (path, list) => { const k = path.split('|'); let o = recipes; for (const p of k.slice(0, -1)) { o[p] ||= {}; o = o[p]; } if (list.length) o[k[k.length - 1]] = list; else delete o[k[k.length - 1]]; };
+function editor(path, label, price) {
+  const rec = rGet(path);
+  const opts = id => ings.map(i => `<option value="${esc(i.id)}"${i.id === id ? ' selected' : ''}>${esc(i.name)}</option>`).join('');
+  return `<div class="card" style="padding:12px;margin:8px 0" data-ed="${esc(path)}"><div class="row" style="align-items:center"><b>${esc(label)}</b><span class="note" style="margin:0" data-cost="${esc(path)}" data-price="${price ?? ''}"></span></div>
+    ${rec.map((e, j) => `<div class="acts" style="margin-top:6px;align-items:center"><select data-ri="${j}" style="flex:2;margin:0"><option value="">— ingredient —</option>${opts(e.ing)}</select><input data-rq="${j}" type="number" min="0" step="any" value="${e.qty ?? ''}" style="flex:1;margin:0" placeholder="qty"><span class="note" style="margin:0;width:34px">${esc((ings.find(i => i.id === e.ing) || {}).unit || '')}</span><button class="btn ghost small" type="button" data-rx="${j}" aria-label="Remove">✕</button></div>`).join('')}
+    <button class="btn ghost small" type="button" data-radd style="margin-top:6px">+ ingredient</button></div>`;
+}
+function costLabel(path) {
+  const el = document.querySelector(`[data-cost="${CSS.escape(path)}"]`); if (!el) return;
+  const c = recCost(rGet(path)), price = el.dataset.price === '' ? null : Number(el.dataset.price);
+  el.textContent = `cost ${money(c)}` + (price ? ` · price ${money(price)} · margin ${Math.round((1 - c / price) * 100)}%` : '');
+}
+function renderRecipes(head) {
+  if (!ings.length) { V(head + '<div class="empty">Add your ingredients first (Ingredients → + New ingredient), then come back to set recipes.</div>'); return; }
+  const its = items.slice().sort((a, b) => (a.section || '').localeCompare(b.section || '') || (a.sort ?? 0) - (b.sort ?? 0));
+  const enN = s => String(s || '').split(' / ')[0].trim();
+  const itemBlock = x => {
+    const sz = x.sizes || [], fl = x.flavors || [];
+    return `<details class="card" style="margin-bottom:10px"><summary style="cursor:pointer;font-weight:700;min-height:40px;display:flex;align-items:center;gap:10px">${esc(enN(x.name))} <span class="note" style="margin:0" data-sum="items|${esc(x.id)}"></span></summary>
+      ${editor(`items|${x.id}|base`, sz.length ? 'Used by every size (cup, lid…)' : 'Recipe', sz.length ? null : x.price)}
+      ${sz.map(z => editor(`items|${x.id}|sizes|${enN(z.label)}`, 'Size ' + enN(z.label), z.price)).join('')}
+      ${fl.length ? `<p class="note">Extra per flavor (only what changes between flavors):</p>${fl.map(f => editor(`items|${x.id}|flavors|${enN(f)}`, 'Flavor: ' + enN(f))).join('')}` : ''}</details>`;
+  };
+  const B = builder || {};
+  V(head + `<p class="note">For each thing you sell, list what it uses. Costs come from your purchases. Margin = how much of the price is left after ingredients.</p>
+    <div class="acts" style="margin:10px 0"><button class="btn" type="button" id="recSave">Save recipes</button></div>
+    <h3>Menu items</h3>${its.map(itemBlock).join('')}
+    ${(B.bases || []).length ? `<h3>Build your sweet</h3>
+      <details class="card" style="margin-bottom:10px"><summary style="cursor:pointer;font-weight:700;min-height:40px;display:flex;align-items:center">Bases</summary>${B.bases.map(b => editor(`builder|bases|${enN(b.name)}`, enN(b.name), b.price)).join('')}</details>
+      <details class="card" style="margin-bottom:10px"><summary style="cursor:pointer;font-weight:700;min-height:40px;display:flex;align-items:center">Flavors</summary>${(B.tiers || []).flatMap(t => t.flavors.map(f => editor(`builder|flavors|${enN(f)}`, `${enN(f)} (${enN(t.name)})`, Number(t.fee) || null))).join('')}</details>
+      <details class="card" style="margin-bottom:10px"><summary style="cursor:pointer;font-weight:700;min-height:40px;display:flex;align-items:center">Toppings</summary>${(B.toppings || []).map(t => editor(`builder|toppings|${enN(t.name)}`, enN(t.name), t.price)).join('')}</details>` : ''}
+    ${offers.length ? `<h3>Offers</h3><details class="card" style="margin-bottom:10px"><summary style="cursor:pointer;font-weight:700;min-height:40px;display:flex;align-items:center">Offers</summary>${offers.map(o => editor(`offers|${o.id}`, enN(o.title), o.price)).join('')}</details>` : ''}
+    <button class="btn" type="button" id="recSave2" style="margin:10px 0 24px">Save recipes</button>`);
+  const refreshAll = () => { document.querySelectorAll('[data-cost]').forEach(el => costLabel(el.dataset.cost));
+    its.forEach(x => { const el = document.querySelector(`[data-sum="items|${CSS.escape(x.id)}"]`); if (!el) return; const base = recCost(rGet(`items|${x.id}|base`));
+      const vs = (x.sizes || []).length ? x.sizes.map(z => [z.price, base + recCost(rGet(`items|${x.id}|sizes|${enN(z.label)}`))]) : [[x.price, base]];
+      const fl = (x.flavors || []).map(f => recCost(rGet(`items|${x.id}|flavors|${enN(f)}`))); const flMax = fl.length ? Math.max(...fl) : 0;
+      const any = vs.some(v => v[1] > 0) || flMax > 0; el.textContent = any ? vs.map(([p, c]) => `${money(c + flMax)} → ${Math.round((1 - (c + flMax) / p) * 100)}%`).join(' · ') : 'no recipe yet'; }); };
+  const box = $('#view');
+  const rows = ed => [...ed.querySelectorAll('[data-ri]')].map(s => ({ ing: s.value, qty: Number(ed.querySelector(`[data-rq="${s.dataset.ri}"]`).value) || 0 }));
+  const redraw = ed => { ed.outerHTML = editor(ed.dataset.ed, ed.querySelector('b').textContent, ed.querySelector('[data-cost]').dataset.price || null); };
+  box.oninput = e => { const ed = e.target.closest('[data-ed]'); if (!ed) return; rSet(ed.dataset.ed, rows(ed)); refreshAll(); };
+  box.onchange = e => { const ed = e.target.closest('[data-ed]'); if (!ed) return; rSet(ed.dataset.ed, rows(ed)); if (e.target.matches('[data-ri]')) redraw(ed); refreshAll(); };
+  const prune = o => { if (Array.isArray(o)) return o.filter(r => r.ing && Number(r.qty) > 0).map(r => ({ ing: r.ing, qty: Number(r.qty) })); const out = {}; for (const [k, v] of Object.entries(o || {})) { const pv = prune(v); if (Array.isArray(pv) ? pv.length : Object.keys(pv).length) out[k] = pv; } return out; };
+  box.onclick = async e => {
+    const ed = e.target.closest('[data-ed]');
+    if (ed && e.target.matches('[data-radd]')) { const l = rows(ed); l.push({ ing: '', qty: '' }); rSet(ed.dataset.ed, l); redraw(ed); refreshAll(); return; }
+    if (ed && e.target.matches('[data-rx]')) { const l = rows(ed); l.splice(+e.target.dataset.rx, 1); rSet(ed.dataset.ed, l); redraw(ed); refreshAll(); return; }
+    if (e.target.id === 'recSave' || e.target.id === 'recSave2') {
+      document.querySelectorAll('[data-ed]').forEach(x => rSet(x.dataset.ed, rows(x)));
+      const clean = prune(recipes);
+      try { await setDoc(doc(db, 'recipes', 'all'), { items: clean.items || {}, builder: clean.builder || {}, offers: clean.offers || {} }); toast('Recipes saved'); } catch (err) { toast(errMsg(err)); }
+    }
+  };
+  refreshAll();
+}
+
 /* ---------- reports (counter + app) ---------- */
 let rp = { preset: 'today' };
 const rpRange = () => {
@@ -119,7 +283,7 @@ async function reports() {
   const open = all.filter(o => o.source !== 'pos' && !['completed', 'cancelled'].includes(o.status));
   const shifts = ss.docs.map(d => ({ id: d.id, ...d.data() })).filter(x => ms(x.openedAt) < to.getTime() && (ms(x.closedAt) || Date.now()) >= from.getTime()).sort((a, b) => ms(b.openedAt) - ms(a.openedAt));
   const sum = (a, f) => a.reduce((t, o) => t + (Number(f(o)) || 0), 0);
-  const net = sum(done, o => o.total), gross = sum(done, o => o.subtotal ?? o.total), disc = sum(done, o => (o.discount && o.discount.amount) || 0);
+  const net = sum(done, o => o.total), gross = sum(done, o => o.subtotal ?? o.total), disc = sum(done, o => (o.discount && o.discount.amount) || 0), cogs = sum(done, o => o.cogs || 0), costed = done.filter(o => o.cogs > 0).length;
   const group = (a, key, val) => { const g = {}; a.forEach(o => { const k = key(o); g[k] = g[k] || { n: 0, v: 0 }; g[k].n++; g[k].v += Number(val(o)) || 0; }); return Object.entries(g).sort((x, y) => y[1].v - x[1].v); };
   const byCh = group(done, o => (o.source === 'pos' ? 'Counter' : 'App'), o => o.total), byPay = group(done, payOf, o => o.total), byStaff = group(done.filter(o => o.source === 'pos'), o => o.staffName || '—', o => o.total);
   const itemsG = {}; done.forEach(o => (o.items || []).forEach(l => { const k = l.name; itemsG[k] = itemsG[k] || { q: 0, v: 0 }; itemsG[k].q += l.q; itemsG[k].v += l.price * l.q; }));
@@ -128,7 +292,8 @@ async function reports() {
   const tbl = (rows, cols) => `<div class="scroll"><table><thead><tr>${cols.map(c => `<th>${c}</th>`).join('')}</tr></thead><tbody>${rows || `<tr><td colspan="${cols.length}">Nothing in this period.</td></tr>`}</tbody></table></div>`;
   const kv = arr => arr.map(([k, x]) => `<tr><td>${esc(k)}</td><td>${x.n}</td><td>${money(x.v)}</td></tr>`).join('');
   const fmtL = n => Math.round(n).toLocaleString('en-US');
-  V(head + `<div class="stats" style="margin-top:8px"><div class="stat">Net sales<b>${money(net)}</b></div><div class="stat">Sales<b>${done.length}</b></div><div class="stat">Average sale<b>${money(done.length ? net / done.length : 0)}</b></div><div class="stat">Discounts<b>${money(disc)}</b></div><div class="stat">Cancelled<b>${voids.length} · ${money(sum(voids, o => o.total))}</b></div></div>
+  V(head + `<div class="stats" style="margin-top:8px"><div class="stat">Net sales<b>${money(net)}</b></div><div class="stat">Sales<b>${done.length}</b></div><div class="stat">Average sale<b>${money(done.length ? net / done.length : 0)}</b></div><div class="stat">Discounts<b>${money(disc)}</b></div><div class="stat">Ingredient cost<b>${money(cogs)}</b></div><div class="stat">Gross profit<b>${money(net - cogs)}</b></div><div class="stat">Cancelled<b>${voids.length} · ${money(sum(voids, o => o.total))}</b></div></div>
+    ${done.length && costed < done.length ? `<p class="note">Ingredient cost covers ${costed} of ${done.length} sales. Sales of items without a recipe (Stock → Recipes & costs), or made before recipes were set, count as $0 cost.</p>` : ''}
     ${open.length ? `<p class="note">${open.length} app order(s) in this period are not completed yet and are not counted.</p>` : ''}
     <div class="acts" style="margin:12px 0"><button class="btn small" type="button" id="csvSales">⬇ Sales lines (CSV / Excel)</button><button class="btn ghost small" type="button" id="csvShifts">⬇ Shifts (CSV)</button></div>
     <div class="two"><div><h3>By channel</h3>${tbl(kv(byCh), ['Channel', 'Sales', 'Total'])}<h3>By payment</h3>${tbl(kv(byPay), ['Method', 'Sales', 'Total'])}<h3>By cashier</h3>${tbl(kv(byStaff), ['Cashier', 'Sales', 'Total'])}</div>

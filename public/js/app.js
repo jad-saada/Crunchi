@@ -72,7 +72,7 @@ function renderBuilder() {
   $('#bPhoto').innerHTML = base.photo ? `<img src="${esc(base.photo)}" alt="${esc(tx(base.name))}">` : '';
   $('#bPrice').textContent = money(total);
   $('#bList').innerHTML = [[base.name, base.price], [b.flavor, b.fee], ...tops.map(x => [x.name, x.price])].map(x => `<li><span>${esc(tx(x[0]))}</span><span>${x[1] ? money(x[1]) : t('incl')}</span></li>`).join('');
-  return { ...line(`${en(base.name)} · ${en(b.flavor)} / ${ar(base.name)} · ${ar(b.flavor)}`, tops.map(x => x.name)), price: total };
+  return { ...line(`${en(base.name)} · ${en(b.flavor)} / ${ar(base.name)} · ${ar(b.flavor)}`, tops.map(x => x.name)), price: total, ref: { k: 'b', base: en(base.name), flavor: en(b.flavor), tops: tops.map(x => en(x.name)) } };
 }
 $('#bases').addEventListener('click', e => { const c = e.target.closest('[data-base]'); if (c) { b.base = +c.dataset.base; renderBuilder(); } });
 $('#flavors').addEventListener('click', e => { const c = e.target.closest('[data-flavor]'); if (c) { b.flavor = c.dataset.flavor; b.fee = +c.dataset.fee; renderBuilder(); } });
@@ -85,7 +85,7 @@ function renderOffers() {
   $('#offers').hidden = !offers.length;
   $('#offerGrid').innerHTML = offers.map(o => `<div class="card combo">${photo(o, tx(o.title))}<div class="row"><b>${esc(tx(o.title))}</b><span class="p">${money(o.price)}</span></div>${L(o, 'desc') ? `<div class="flav">${esc(L(o, 'desc'))}</div>` : ''}<button type="button" class="btn" data-offer="${esc(o.id)}">${t('add')}</button></div>`).join('');
 }
-const addOffer = id => { const o = offers.find(x => x.id === id); if (o) add({ ...line(o.title, []), price: o.price }); else toast(t('offerEnded')); };
+const addOffer = id => { const o = offers.find(x => x.id === id); if (o) add({ ...line(o.title, []), price: o.price, ref: { k: 'o', id: o.id } }); else toast(t('offerEnded')); };
 $('#offerGrid').addEventListener('click', e => { const c = e.target.closest('[data-offer]'); if (c) addOffer(c.dataset.offer); });
 const sel = {};
 function renderSections() {
@@ -110,7 +110,7 @@ $('#sections').addEventListener('click', e => {
   const x = items.find(i => i.id === a.dataset.add); if (!x) return; const s = sel[x.id];
   const size = x.sizes?.length ? x.sizes[Math.min(s.size, x.sizes.length - 1)] : null;
   const nm = s.flav ? `${en(x.name)} · ${en(s.flav)} / ${ar(x.name)} · ${ar(s.flav)}` : x.name;
-  add({ ...line(nm, size ? [size.label] : []), price: size ? size.price : x.price });
+  add({ ...line(nm, size ? [size.label] : []), price: size ? size.price : x.price, ref: { k: 'i', id: x.id, size: size ? en(size.label) : null, flavor: s.flav ? en(s.flav) : null } });
 });
 $('#sections').addEventListener('change', e => { const f = e.target.closest('[data-fl]'); if (f) sel[f.dataset.fl].flav = f.value; });
 
@@ -182,7 +182,7 @@ async function placeOrder() {
   try {
     const o = {
       uid: user.uid, memberId: me.memberId || '', name: me.name, phone: me.phone,
-      items: cart.map(x => ({ name: x.name, nameAr: x.nameAr, detail: x.detail, detailAr: x.detailAr, price: x.price, q: x.q })),
+      items: cart.map(x => ({ name: x.name, nameAr: x.nameAr, detail: x.detail, detailAr: x.detailAr, price: x.price, q: x.q, ref: x.ref || null })),
       subtotal: Math.round(subTotal() * 100) / 100, deliveryFee: fee(), total: grand(), mode,
       area: mode === 'Delivery' ? en(areaSel().name) : '', address: mode === 'Delivery' ? $('#addr').value.trim() : '', location: mode === 'Delivery' && pin ? mapUrl(pin) : '',
       payment: pay, whishRef: pay === 'whish' && $('#whishRef') ? $('#whishRef').value.trim() : '', paid: false,
@@ -304,7 +304,7 @@ const NSEEN = 'crunchiNotifSeen';
 try { if (!localStorage.getItem(NSEEN)) localStorage.setItem(NSEEN, String(Date.now())); } catch (e) {} // first visit: older history counts as read
 const nTs = n => (n.createdAt && n.createdAt.toDate ? n.createdAt.toDate().getTime() : 0);
 const seenAt = () => { try { return Number(localStorage.getItem(NSEEN)) || 0; } catch (e) { return 0; } };
-const N_ICON = { item: '🆕', offer: '🏷️', post: '💬', approved: '✅', points: '⭐', order: '🛎' };
+const N_ICON = { item: '🆕', offer: '🏷️', post: '💬', approved: '✅', points: '⭐', order: '🛎', stock: '📦' };
 function watchNotifs() {
   if (notifUnsub) notifUnsub(); notifFirst = true;
   notifUnsub = onSnapshot(query(collection(db, 'notifications'), where('uid', 'in', user ? ['all', user.uid] : ['all']), orderBy('createdAt', 'desc'), limit(30)), s => {

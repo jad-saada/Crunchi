@@ -163,7 +163,22 @@ const shiftSummary = id => {
   return { sales: ok.length, gross: r2(sum(ok, o => o.subtotal)), discounts: r2(sum(ok, o => (o.discount || {}).amount || 0)), net: r2(sum(ok, o => o.total)), byMethod, cashIn: cin, changeOut: cout,
     voids: bad.length, voidTotal: r2(sum(bad, o => o.total)), expected: { usd: r2(num(sh.opening, 'usd') + cin.usd - cout.usd), lbp: num(sh.opening, 'lbp') + cin.lbp - cout.lbp } };
 };
+const usage = lines => { const R = (col('recipes').all || {}), u = {}; const add = (rec, q) => (Array.isArray(rec) ? rec : []).forEach(e => { if (e.ing && Number(e.qty)) u[e.ing] = (u[e.ing] || 0) + Number(e.qty) * q; });
+  (lines || []).forEach(l => { const f = l.ref, q = l.q || 1; if (!f) return; const it = ((R.items || {})[f.id]) || {}, b = R.builder || {};
+    if (f.k === 'i') { add(it.base, q); if (f.size) add((it.sizes || {})[f.size], q); if (f.flavor) add((it.flavors || {})[f.flavor], q); }
+    if (f.k === 'b') { add((b.bases || {})[f.base], q); if (f.flavor) add((b.flavors || {})[f.flavor], q); (f.tops || []).forEach(t => add((b.toppings || {})[t], q)); }
+    if (f.k === 'o') add((R.offers || {})[f.id], q); }); return u; };
+const move = (ing, delta, type, ref, note, unitCost) => { const i = col('ingredients')[ing]; if (!i) return 0; const before = Number(i.stock) || 0; i.stock = Math.round((before + delta) * 1000) / 1000;
+  const c = unitCost ?? (Number(i.cost) || 0); col('stock_moves')[newId()] = { ing, ingName: i.name, unit: i.unit, delta, after: i.stock, unitCost: c, type, ref: ref || '', note: note || '', by: staffName((curUser() || {}).uid), at: { _ts: Date.now() } };
+  return Math.abs(delta) * c; };
+const applyStock = (id, o) => { let cogs = 0; for (const [ing, q] of Object.entries(usage(o.items))) cogs += move(ing, -q, 'sale', id, o.receiptNo || 'Order'); o.stockApplied = true; o.cogs = Math.round(cogs * 100) / 100; };
+const returnStock = (id, o) => { const sums = {}; Object.values(col('stock_moves')).filter(m => m.ref === id).forEach(m => { sums[m.ing] = (sums[m.ing] || 0) + m.delta; }); for (const [ing, d] of Object.entries(sums)) if (d) move(ing, -d, 'return', id, 'Cancelled ' + (o.receiptNo || '')); o.stockApplied = false; o.cogs = 0; };
 const POS = {
+  stock_receive({ p_ing, p_qty, p_total_cost, p_note }) { const i = col('ingredients')[p_ing]; if (!i) throw new Error('Ingredient not found.'); if (!(p_qty > 0)) throw new Error('Enter the quantity received.'); if (!(p_total_cost >= 0)) throw new Error('Enter what you paid (0 if free).');
+    const have = Math.max(Number(i.stock) || 0, 0); i.cost = (have * (Number(i.cost) || 0) + p_total_cost) / (have + p_qty); i.lastPrice = p_total_cost / p_qty; move(p_ing, p_qty, 'purchase', '', p_note, p_total_cost / p_qty); commit(); return i; },
+  stock_adjust({ p_ing, p_delta, p_type, p_note }) { if (!p_delta) throw new Error('Enter a quantity.'); if (!String(p_note || '').trim()) throw new Error('Please write a reason.'); move(p_ing, p_delta, p_type, '', p_note); commit(); return { stock: col('ingredients')[p_ing].stock }; },
+  stock_count({ p_counts, p_note }) { let n = 0, v = 0; (p_counts || []).forEach(c => { const i = col('ingredients')[c.ing]; if (!i || !(c.qty >= 0)) return; const d = c.qty - (Number(i.stock) || 0); if (d) { v += d * (Number(i.cost) || 0); move(c.ing, d, 'count', '', p_note || 'Stock count'); n++; } }); commit(); return { changed: n, valueDiff: Math.round(v * 100) / 100 }; },
+  stock_list_for_staff() { return Object.entries(col('ingredients')).filter(([, i]) => i.active !== false).map(([id, i]) => ({ id, name: i.name, unit: i.unit })); },
   pos_me() { const u = curUser(); if (!u || !isStaffU(u.uid)) return { staff: false }; const o = openShiftOf(u.uid); return { staff: true, admin: isAdminU(u.uid), uid: u.uid, name: staffName(u.uid), shift: o ? { id: o[0], ...o[1] } : null }; },
   pos_open_shift({ p_opening }) { const u = curUser(); if (!u || !isStaffU(u.uid)) throw new Error('This account is not a cashier. Ask the owner to add you as staff.');
     const o = openShiftOf(u.uid); if (o) return { id: o[0], ...o[1] }; const id = newId();
@@ -197,11 +212,12 @@ const POS = {
       discount: { type: d.type || 'amt', value: d.value || 0, amount: damt, reason: d.reason || '' }, payment: { method: meth, cashIn: cin, changeOut: cout, rate, ref: pay.ref || '' },
       shiftId: p.shiftId, staffId: u.uid, staffName: staffName(u.uid), uid: p.customerUid || '', name: cu ? cu.name : 'Walk-in', memberId: cu ? cu.memberId : '',
       pointsAwarded: true, pointsGiven: pts, redeem: rd, note: p.note || '', offline: !!p.offline, createdAt: { _ts: Number(p.at) || Date.now() } };
+    applyStock(p.id, col('orders')[p.id]);
     commit(); return { id: p.id, receiptNo: rno, subtotal: sub, discount: damt, total: tot, pointsGiven: pts, redeemed: rp, customerPoints: bal, customerName: cu && cu.name, memberId: cu && cu.memberId };
   },
   pos_void({ p_id, p_reason }) { const o = col('orders')[p_id]; if (!String(p_reason || '').trim()) throw new Error('Please write why this sale is cancelled.');
     if (!o || o.source !== 'pos') throw new Error('Sale not found.'); if (o.status !== 'completed') throw new Error('This sale is already cancelled.');
-    o.status = 'cancelled'; o.void = { by: staffName(curUser().uid), reason: p_reason, at: { _ts: Date.now() } };
+    o.status = 'cancelled'; o.void = { by: staffName(curUser().uid), reason: p_reason, at: { _ts: Date.now() } }; if (o.stockApplied) returnStock(p_id, o);
     if (o.uid && col('customers')[o.uid]) { const cu = col('customers')[o.uid]; cu.points = Math.max((cu.points || 0) + ((o.redeem || {}).points || 0) - (o.pointsGiven || 0), 0); }
     commit(); return { ok: true }; }
 };

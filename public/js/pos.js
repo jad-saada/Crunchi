@@ -132,10 +132,10 @@ function addLine(l) {
 }
 $('#grid').addEventListener('click', e => {
   const it = e.target.closest('[data-item]'), of = e.target.closest('[data-offer]'), bs = e.target.closest('[data-base]');
-  if (of) { const o = offers.find(x => x.id === of.dataset.offer); addLine({ name: en(o.title), nameAr: ar(o.title), detail: 'Offer', price: Number(o.price) || 0 }); return; }
+  if (of) { const o = offers.find(x => x.id === of.dataset.offer); addLine({ name: en(o.title), nameAr: ar(o.title), detail: 'Offer', price: Number(o.price) || 0, ref: { k: 'o', id: o.id } }); return; }
   if (bs) return builderPicker(+bs.dataset.base);
   if (!it) return; const x = items.find(i => i.id === it.dataset.item);
-  if (!(x.sizes && x.sizes.length) && !(x.flavors && x.flavors.length)) { addLine({ name: en(x.name), nameAr: ar(x.name), detail: '', price: Number(x.price) || 0 }); return; }
+  if (!(x.sizes && x.sizes.length) && !(x.flavors && x.flavors.length)) { addLine({ name: en(x.name), nameAr: ar(x.name), detail: '', price: Number(x.price) || 0, ref: { k: 'i', id: x.id, size: null, flavor: null } }); return; }
   itemPicker(x);
 });
 function itemPicker(x) {
@@ -150,7 +150,7 @@ function itemPicker(x) {
     if (z) { size = +z.dataset.sz; draw(); } else if (f) { flav = f.dataset.fl; draw(); }
     else if (e.target.id === 'pkAdd') {
       const parts = [size >= 0 ? en(x.sizes[size].label) : '', flav ? en(flav) : ''].filter(Boolean);
-      addLine({ name: en(x.name), nameAr: ar(x.name), detail: parts.join(', '), price: Number(size >= 0 ? x.sizes[size].price : x.price) || 0 }); closeModal(); $('#mbox').onclick = null;
+      addLine({ name: en(x.name), nameAr: ar(x.name), detail: parts.join(', '), price: Number(size >= 0 ? x.sizes[size].price : x.price) || 0, ref: { k: 'i', id: x.id, size: size >= 0 ? en(x.sizes[size].label) : null, flavor: flav ? en(flav) : null } }); closeModal(); $('#mbox').onclick = null;
     }
   };
 }
@@ -169,7 +169,7 @@ function builderPicker(bi) {
     else if (e.target.id === 'bkAdd') {
       if ((builder.tiers || []).length && !fl) return toast('Pick a flavor');
       const parts = [fl ? en(fl) : '', ...[...tops].map(i => '+' + en(builder.toppings[i].name))].filter(Boolean);
-      addLine({ name: en(base.name), nameAr: ar(base.name), detail: parts.join(', '), price: price() }); closeModal(); $('#mbox').onclick = null;
+      addLine({ name: en(base.name), nameAr: ar(base.name), detail: parts.join(', '), price: price(), ref: { k: 'b', base: en(base.name), flavor: fl ? en(fl) : null, tops: [...tops].map(i => en(builder.toppings[i].name)) } }); closeModal(); $('#mbox').onclick = null;
     }
   };
 }
@@ -302,7 +302,7 @@ function cashModal() {
 let busy = false, lastReceipt = null;
 async function complete(payment) {
   if (busy) return; busy = true;
-  const sale = { id: uuid(), shiftId: shift.id, at: Date.now(), items: tk.lines.map(l => ({ name: l.name, nameAr: l.nameAr || '', detail: l.detail || '', price: r2(l.price), q: l.q })),
+  const sale = { id: uuid(), shiftId: shift.id, at: Date.now(), items: tk.lines.map(l => ({ name: l.name, nameAr: l.nameAr || '', detail: l.detail || '', price: r2(l.price), q: l.q, ref: l.ref || null })),
     discount: tk.discount ? { type: tk.discount.type, value: tk.discount.value, reason: tk.discount.reason } : null,
     customerUid: tk.customer ? tk.customer.uid : '', redeem: tk.redeem, payment, note: tk.note };
   const view = { ...sale, subtotal: subtotal(), discountAmt: discAmt(), total: total(), staffName: me.name, customer: tk.customer };
