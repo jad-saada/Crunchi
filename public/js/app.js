@@ -1,5 +1,5 @@
 import { pushState, turnOnPush, turnOffPush, resyncPush } from './push.js';
-import { auth, db, fs, onAuthStateChanged, signOut, register, login, changePassword, uploadPhoto, emailVerify, resetPassword, savePushSub, removePushSub, $, money, esc, toast, errMsg, todayMMDD, offerLive, applyColors, shortId, openState, fmtTime } from './fb.js';
+import { auth, db, fs, onAuthStateChanged, signOut, register, login, changePassword, uploadPhoto, emailVerify, resetPassword, savePushSub, removePushSub, rpc, $, money, esc, toast, errMsg, todayMMDD, offerLive, applyColors, shortId, openState, fmtTime } from './fb.js';
 import { t, tx, en, L, lang, setLang, applyLang } from './i18n.js';
 const { doc, collection, onSnapshot, query, where, orderBy, limit, addDoc, setDoc, updateDoc, serverTimestamp, increment, arrayUnion, arrayRemove } = fs;
 
@@ -251,7 +251,7 @@ $('#fReg').addEventListener('submit', async e => {
 
 let reviewed = new Set(), hist = [], minePending = [];
 onAuthStateChanged(auth, u => {
-  user = u; watchNotifs(); resyncPush(savePushSub); subs.splice(0).forEach(f => f()); me = null; hist = []; minePending = []; chosenAddr = null; pin = null; addrEdit = null;
+  user = u; watchNotifs(); resyncPush(savePushSub); $('#staffBox').hidden = true; if (u) rpc('pos_me').then(r => { if (r && r.staff && user === u) { $('#staffBox').hidden = false; $('#adminLink').hidden = !r.admin; } }).catch(() => {}); subs.splice(0).forEach(f => f()); me = null; hist = []; minePending = []; chosenAddr = null; pin = null; addrEdit = null;
   $('#account').hidden = !u; renderShell(); renderCommunity(true); renderFeed();
   if (!u) return;
   let first = true;

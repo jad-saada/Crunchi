@@ -16,7 +16,7 @@ $('#logout').addEventListener('click', () => signOut(auth));
 onAuthStateChanged(auth, async u => {
   subs.splice(0).forEach(f => f());
   const ok = u ? await isAdmin(u.uid) : false;
-  $('#gate').hidden = ok; $('#view').hidden = !ok; $('#logout').hidden = !u; $('#tabs').innerHTML = '';
+  $('#gate').hidden = ok; $('#view').hidden = !ok; $('#logout').hidden = !u; $('#posLink').hidden = !ok; $('#tabs').innerHTML = '';
   $('#loginErr').textContent = u && !ok ? 'This account is not an admin. Ask the owner to add you in Settings › Admins.' : '';
   if (!ok) return;
   me = (await getDoc(doc(db, 'customers', u.uid))).data() || { name: 'Crunchi' };
