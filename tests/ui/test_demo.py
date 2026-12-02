@@ -197,6 +197,28 @@ def t_app_promo(ctx):
     c.close()
 
 
+def t_suppliers(ctx):
+    a = ctx.new_page(); a.errors = []; a.on('pageerror', lambda e: a.errors.append(str(e)))
+    a.goto(B + 'admin.html?demo#suppliers'); a.wait_for_timeout(1200)
+    set_demo(a, "s.cols.ingredients=Object.assign(s.cols.ingredients||{}, {milk:{name:'Milk',unit:'ml',stock:0,cost:0}})")
+    a.reload(); a.wait_for_timeout(1500)
+    a.click('#spNew'); a.fill('#suN', 'Hallab Dairy'); a.fill('#suP', '70 123 456'); a.click('#suOk'); a.wait_for_timeout(900)
+    a.click('#spBuy'); a.wait_for_timeout(300)
+    a.select_option('[data-bi]', 'milk'); a.fill('[data-bq]', '10000'); a.fill('[data-bc]', '30')
+    a.click('#bAddO'); a.fill('[data-oc]', 'Packaging'); a.fill('[data-on]', 'cups'); a.fill('[data-oa]', '12')
+    a.click('[data-bp="part"]'); a.fill('#bPart', '20'); a.click('#bOk'); a.wait_for_timeout(1200)
+    txt = a.inner_text('#sheetBox')
+    assert 'You owe $22.00' in txt, 'statement after purchase: ' + txt[:300]
+    a.click('#sheet [data-close]'); a.wait_for_timeout(800)
+    a.click('#spPay'); a.fill('#pyAmt', '895000'); a.select_option('#pyCur', 'LBP'); a.fill('#pyRate', '89500'); a.click('#pyOk'); a.wait_for_timeout(1200)
+    assert 'You owe $12.00' in a.inner_text('#sheetBox'), 'balance after LBP payment'
+    db = a.evaluate(DB)
+    assert db['ingredients']['milk']['stock'] == 10000, 'milk added to stock'
+    assert any(e.get('supplierId') and e['amountUsd'] == 12 for e in db['expenses'].values()), 'cups recorded as expense'
+    assert not a.errors, f'admin errors: {a.errors}'
+    a.close()
+
+
 def t_cash_up(pg):
     pg.click('#shiftBtn'); pg.wait_for_timeout(600)
     txt = pg.inner_text('#mbox')
@@ -208,7 +230,7 @@ def t_cash_up(pg):
 
 def t_admin_screens(ctx):
     pg = ctx.new_page(); pg.errors = []; pg.on('pageerror', lambda e: pg.errors.append(str(e)))
-    for tab in ['dash', 'reports', 'orders', 'stock', 'expenses', 'promos', 'settings']:
+    for tab in ['dash', 'reports', 'orders', 'stock', 'expenses', 'suppliers', 'promos', 'settings']:
         pg.goto(B + f'admin.html?demo#{tab}'); pg.wait_for_timeout(1300)
         assert 'Loading' not in pg.inner_text('#view')[:200] or tab == 'settings', f'{tab} rendered'
     assert not pg.errors, f'admin errors: {pg.errors}'
@@ -223,7 +245,7 @@ def main():
         pg = owner_with_shift(ctx)
         tests = [('counter sale, points, change', lambda: t_counter_sale_points_and_change(pg)), ('underpaid cash blocked', lambda: t_underpaid_blocked(pg)),
                  ('offline then sync', lambda: t_offline_then_sync(pg)), ('online order flow', lambda: t_online_order_flow(ctx, pg)), ('order source + double-entry guard', lambda: t_order_source_and_double_entry(ctx, pg)), ('counter delivery order + ticket', lambda: t_counter_delivery_order(pg)), ('delivery from member ID + saved address', lambda: t_delivery_from_member_id(pg)),
-                 ('driver out + drivers panel + delivered', lambda: t_drivers(pg)), ('receipt in Arabic / both', lambda: t_receipt_arabic(pg)), ('app promo code', lambda: t_app_promo(ctx)),
+                 ('driver out + drivers panel + delivered', lambda: t_drivers(pg)), ('receipt in Arabic / both', lambda: t_receipt_arabic(pg)), ('app promo code', lambda: t_app_promo(ctx)), ('suppliers: purchase, part-paid, LBP payment', lambda: t_suppliers(ctx)),
                  ('cash-up + Z report', lambda: t_cash_up(pg)), ('admin screens load', lambda: t_admin_screens(ctx))]
         for name, fn in tests:
             try: fn(); print('PASS', name)

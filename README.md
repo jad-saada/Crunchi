@@ -111,3 +111,4 @@ Customers get a 🔔 notification (and a phone alert if they turned them on) whe
 - **Ratings**: ~1 hour after completion (`crunchi-ratings` cron, every 10 min, only 10:00–23:00). Opens the existing rating box in the app; ratings ≤3 alert the owner. Read them in Community → Order reviews.
 - **Receipt language**: Admin → Settings → Counter → English / Arabic / both.
 - **Backups**: weekly snapshot (Sunday 04:00 Beirut, last 8 kept) in `private.backups`; download in Admin → Settings → Backups. Download one monthly for an off-site copy.
+- **Suppliers** (Admin → Suppliers): supplier list, "Record purchase" (ingredient lines go into Stock via `stock_receive`; other lines become Expenses), paid now / on credit / part, "Pay a supplier" (USD or LBP), per-supplier statement with running balance + CSV. Server: `supplier_purchase`, `supplier_payment` (owner only, duplicate-safe). Tables `suppliers`, `supplier_moves` are in the weekly backup.

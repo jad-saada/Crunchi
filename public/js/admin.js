@@ -7,8 +7,8 @@ import { auth, db, fs, onAuthStateChanged, signOut, $, money, esc, toast, errMsg
 const { doc, collection, onSnapshot, query, where, orderBy, limit, getDocs, getDoc, setDoc, addDoc, updateDoc, deleteDoc, runTransaction, increment, serverTimestamp, Timestamp, getCountFromServer, writeBatch } = fs;
 let me = null, posts = [], pendingPosts = [];
 
-const TABS = [['dash', 'Dashboard'], ['reports', 'Reports'], ['orders', 'Orders'], ['menu', 'Menu'], ['offers', 'Offers'], ['stock', 'Stock'], ['expenses', 'Expenses'], ['promos', 'Promotions'], ['community', 'Community'], ['customers', 'Customers'], ['settings', 'Settings']];
-let tab = location.hash === '#reviews' ? 'community' : (location.hash.slice(1).match(/^(dash|reports|orders|menu|offers|stock|expenses|promos|community|customers|settings)$/) || [])[0] || 'dash', site = {}, builder = {}, items = [], offers = [], live = [], customers = [];
+const TABS = [['dash', 'Dashboard'], ['reports', 'Reports'], ['orders', 'Orders'], ['menu', 'Menu'], ['offers', 'Offers'], ['stock', 'Stock'], ['expenses', 'Expenses'], ['suppliers', 'Suppliers'], ['promos', 'Promotions'], ['community', 'Community'], ['customers', 'Customers'], ['settings', 'Settings']];
+let tab = location.hash === '#reviews' ? 'community' : (location.hash.slice(1).match(/^(dash|reports|orders|menu|offers|stock|expenses|suppliers|promos|community|customers|settings)$/) || [])[0] || 'dash', site = {}, builder = {}, items = [], offers = [], live = [], customers = [];
 const subs = [];
 
 /* ---------- login ---------- */
@@ -45,11 +45,11 @@ onAuthStateChanged(auth, async u => {
 $('#tabs').addEventListener('click', e => { const t = e.target.closest('[data-tab]'); if (!t) return; tab = t.dataset.tab; document.querySelectorAll('[data-tab]').forEach(x => x.setAttribute('aria-pressed', x === t)); render(); });
 const rerender = tabs => { if (tabs.includes(tab) && !$('#sheet').classList.contains('on')) render(); };
 function beep() { try { const a = new AudioContext(), o = a.createOscillator(); o.frequency.value = 880; o.connect(a.destination); o.start(); o.stop(a.currentTime + 0.25); } catch (e) {} }
-function render() { ({ dash, reports, stock, expenses, orders: renderOrders, menu, offers: renderOffers, promos, community, customers: renderCustomers, settings })[tab](); }
+function render() { ({ dash, reports, stock, expenses, suppliers, orders: renderOrders, menu, offers: renderOffers, promos, community, customers: renderCustomers, settings })[tab](); }
 const V = html => { $('#view').innerHTML = html; };
 
 /* ---------- sheet ---------- */
-const openSheet = html => { $('#sheetBox').innerHTML = html; $('#sheet').classList.add('on'); };
+const openSheet = html => { const sb = $('#sheetBox'); sb.oninput = sb.onchange = sb.onclick = null; sb.innerHTML = html; $('#sheet').classList.add('on'); };
 const closeSheet = () => { $('#sheet').classList.remove('on'); stopScan(); render(); };
 $('#sheet').addEventListener('click', e => { if (e.target.id === 'sheet' || e.target.closest('[data-close]')) closeSheet(); });
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && $('#sheet').classList.contains('on')) closeSheet(); });
@@ -203,7 +203,7 @@ async function stock() {
     $('#stRecv').onclick = () => {
       if (!ings.length) return toast('Add an ingredient first');
       openSheet(head2('Receive stock') + `<label for="rIng">Ingredient</label>${ingSel('rIng')}<label for="rQty">Quantity received, in <span id="rU">${unitHint()}</span></label><input id="rQty" type="number" min="0" step="any" inputmode="decimal">
-        <label for="rCost">Total paid ($)</label><input id="rCost" type="number" min="0" step="0.01" inputmode="decimal"><label for="rNote">Supplier / note</label><input id="rNote" maxlength="200">
+        <label for="rCost">Total paid ($)</label><input id="rCost" type="number" min="0" step="0.01" inputmode="decimal"><label for="rNote">Note</label><input id="rNote" maxlength="200"><p class="note">Bought from a supplier (paid or on credit)? Use <b>Suppliers → Record purchase</b> instead: it adds the stock and tracks what you owe.</p>
         <p class="note" id="rPer"></p><button class="btn" type="button" id="rOk" style="margin-top:12px">Save purchase</button>`);
       const per = () => { const q = Number($('#rQty').value), c = Number($('#rCost').value); const i = ings.find(x => x.id === $('#rIng').value) || {}; $('#rU').textContent = unitHint(); $('#rPer').textContent = q > 0 && c >= 0 ? `= ${money(c / q * (i.unit === 'pcs' ? 1 : 1000))} per ${i.unit === 'pcs' ? 'piece' : i.unit === 'g' ? 'kg' : 'litre'}` : ''; };
       $('#sheetBox').oninput = per; $('#rIng').onchange = per;
@@ -349,7 +349,7 @@ async function expenses() {
       <label for="eNote">Note</label><input id="eNote" maxlength="200" placeholder="e.g. December rent">
       <button class="btn small" type="button" id="eAdd" style="margin-top:12px">Add expense</button> <span class="note">LBP rate used: ${Number(rate).toLocaleString('en-US')}</span></div>
     <div class="scroll"><table><thead><tr><th>Date</th><th>Category</th><th>Note</th><th class="num">Amount</th><th class="num">In $</th><th>From</th><th></th></tr></thead><tbody>
-    ${list.length ? list.map(e => `<tr><td>${esc(e.date)}</td><td>${esc(e.category)}</td><td>${esc(e.note || '')}</td><td class="num">${e.currency === 'LBP' ? Math.round(e.amount).toLocaleString('en-US') + ' LBP' : money(e.amount)}</td><td class="num">${money(e.amountUsd)}</td><td>${e.paidFrom === 'drawer' ? `Drawer · ${esc(e.by || '')}` : 'Owner'}</td><td><button class="btn ghost small" type="button" data-edel="${esc(e.id)}">Delete</button></td></tr>`).join('') : '<tr><td colspan="7">No expenses this month.</td></tr>'}</tbody></table></div>`);
+    ${list.length ? list.map(e => `<tr><td>${esc(e.date)}</td><td>${esc(e.category)}</td><td>${esc(e.note || '')}</td><td class="num">${e.currency === 'LBP' ? Math.round(e.amount).toLocaleString('en-US') + ' LBP' : money(e.amount)}</td><td class="num">${money(e.amountUsd)}</td><td>${e.paidFrom === 'drawer' ? `Drawer · ${esc(e.by || '')}` : e.paidFrom === 'supplier' ? 'Supplier bill' : 'Owner'}</td><td><button class="btn ghost small" type="button" data-edel="${esc(e.id)}">Delete</button></td></tr>`).join('') : '<tr><td colspan="7">No expenses this month.</td></tr>'}</tbody></table></div>`);
   vw.onclick = async e => {
     const mo = e.target.closest('[data-mo]'); if (mo) { const d = new Date(y, m - 1 + Number(mo.dataset.mo), 1); expMonth = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`; expenses(); return; }
     const del = e.target.closest('[data-edel]'); if (del) { if (!confirmTwice(del)) return; try { await deleteDoc(doc(db, 'expenses', del.dataset.edel)); toast('Deleted'); expenses(); } catch (err) { toast(errMsg(err)); } return; }
@@ -822,4 +822,124 @@ function promoSheet(p) {
     await setDoc(doc(db, 'promos', id), { type: $('#pcType').value, value: v, minOrder: Number(val('pcMin')) || 0, expires: val('pcExp'), maxUses: Math.max(0, parseInt(val('pcMax')) || 0), perCustomer: Math.max(0, parseInt(val('pcPer')) || 0), note: val('pcNote'), active: p ? p.active !== false : true });
     $('#sheet').classList.remove('on'); toast('Saved'); promos();
   };
+}
+
+/* ---------- suppliers: purchases (stock + expenses), payments, balance owed ---------- */
+let supOpen = null;
+const PAY_METHODS = [['cash', 'Cash'], ['whish', 'Whish'], ['bank', 'Bank transfer'], ['cheque', 'Cheque']];
+const mUsd = m => (m.type === 'bill' ? 1 : -1) * (Number(m.amountUsd) || 0);
+const amtTxt = m => (m.currency === 'LBP' ? `${Math.round(m.amount).toLocaleString('en-US')} LBP <span class="flav">(${money(m.amountUsd)})</span>` : money(m.amount));
+async function suppliers() {
+  V('<h2>Suppliers</h2><div class="empty">Loading…</div>');
+  const [ss, ms_, is] = await Promise.all([getDocs(collection(db, 'suppliers')), getDocs(collection(db, 'supplier_moves')), getDocs(collection(db, 'ingredients'))]);
+  if (tab !== 'suppliers') return;
+  const sups = ss.docs.map(d => ({ id: d.id, ...d.data() })).sort((a, b) => String(a.name).localeCompare(b.name));
+  const moves = ms_.docs.map(d => ({ id: d.id, ...d.data() }));
+  ings = is.docs.map(d => ({ id: d.id, ...d.data() })).filter(i => i.active !== false).sort((x, y) => String(x.name).localeCompare(y.name));
+  const bal = id => moves.filter(m => m.supplierId === id).reduce((t, m) => t + mUsd(m), 0) + (Number((sups.find(s => s.id === id) || {}).opening) || 0);
+  const owed = sups.reduce((t, s) => t + Math.max(0, bal(s.id)), 0);
+  const month = new Date().toISOString().slice(0, 7), boughtM = moves.filter(m => m.type === 'bill' && String(m.date).startsWith(month)).reduce((t, m) => t + (Number(m.amountUsd) || 0), 0);
+  const paidM = moves.filter(m => m.type === 'payment' && String(m.date).startsWith(month)).reduce((t, m) => t + (Number(m.amountUsd) || 0), 0);
+  V(`<h2>Suppliers</h2><p class="sub">Record what you buy and what you pay. Ingredients go straight into Stock (and your recipe costs); other things (cups, gas, cleaning…) go into Expenses. The balance is what you still owe.</p>
+    <div class="stats" style="margin:12px 0"><div class="stat">You owe suppliers<b style="color:${owed > 0.005 ? 'var(--bad)' : 'inherit'}">${money(owed)}</b></div><div class="stat">Bought this month<b>${money(boughtM)}</b></div><div class="stat">Paid this month<b>${money(paidM)}</b></div></div>
+    <div class="acts" style="margin:12px 0"><button class="btn" type="button" id="spBuy">+ Record purchase</button><button class="btn ghost" type="button" id="spPay">💸 Pay a supplier</button><button class="btn ghost" type="button" id="spNew">+ New supplier</button></div>
+    <div class="grid">${sups.map(s => { const b = bal(s.id); const last = moves.filter(m => m.supplierId === s.id).sort((x, y) => String(y.date).localeCompare(String(x.date)))[0];
+      return `<div class="card"><div class="row"><b style="font-size:18px">${esc(s.name)}</b>${b > 0.005 ? `<b style="color:var(--bad)">Owe ${money(b)}</b>` : b < -0.005 ? `<b style="color:#7FE0A8">Credit ${money(-b)}</b>` : '<span class="pill ready">Settled</span>'}</div>
+        <div class="flav">${s.supplies ? esc(s.supplies) + ' · ' : ''}${s.phone ? `<a style="color:var(--gold)" href="https://wa.me/${esc(normWa(s.phone))}" target="_blank" rel="noopener">${esc(s.phone)}</a>` : ''}${s.terms ? ' · ' + esc(s.terms) : ''}</div>
+        <div class="flav">${last ? `Last: ${last.type === 'bill' ? 'purchase' : 'payment'} ${money(last.amountUsd)} on ${esc(last.date)}` : 'No purchases yet'}</div>
+        <div class="acts"><button class="btn small" type="button" data-sst="${esc(s.id)}">Statement</button><button class="btn ghost small" type="button" data-sbuy="${esc(s.id)}">+ Purchase</button><button class="btn ghost small" type="button" data-spay="${esc(s.id)}">Pay</button><button class="btn ghost small" type="button" data-sed="${esc(s.id)}">Edit</button></div></div>`; }).join('') || '<div class="empty">No suppliers yet. Add your first one.</div>'}</div>`);
+  $('#spNew').onclick = () => supSheet(null);
+  $('#spBuy').onclick = () => (sups.length ? buySheet(sups, null) : toast('Add a supplier first'));
+  $('#spPay').onclick = () => (sups.length ? paySheet(sups, null, bal) : toast('Add a supplier first'));
+  $('#view').querySelectorAll('[data-sed]').forEach(b => { b.onclick = () => supSheet(sups.find(s => s.id === b.dataset.sed)); });
+  $('#view').querySelectorAll('[data-sbuy]').forEach(b => { b.onclick = () => buySheet(sups, b.dataset.sbuy); });
+  $('#view').querySelectorAll('[data-spay]').forEach(b => { b.onclick = () => paySheet(sups, b.dataset.spay, bal); });
+  $('#view').querySelectorAll('[data-sst]').forEach(b => { b.onclick = () => statement(sups.find(s => s.id === b.dataset.sst), moves); });
+  if (supOpen) { const s = sups.find(x => x.id === supOpen); supOpen = null; if (s) statement(s, moves); }
+}
+const normWa = p => { const d = String(p).replace(/\D/g, ''); return d.startsWith('961') ? d : '961' + d.replace(/^0+/, ''); };
+const sid = () => (crypto.randomUUID ? crypto.randomUUID().replace(/-/g, '') : Date.now().toString(36) + Math.random().toString(36).slice(2));
+const todayIso = () => new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+const supSel = (sups, cur) => `<select id="spSup">${sups.map(s => `<option value="${esc(s.id)}"${s.id === cur ? ' selected' : ''}>${esc(s.name)}</option>`).join('')}</select>`;
+function supSheet(s) {
+  const x = s || {};
+  openSheet(head(s ? 'Edit supplier' : 'New supplier') + `<label for="suN">Name</label><input id="suN" maxlength="60" value="${esc(x.name || '')}">
+    <div class="two"><div><label for="suP">Phone</label><input id="suP" type="tel" maxlength="30" value="${esc(x.phone || '')}"></div><div><label for="suC">Contact person</label><input id="suC" maxlength="60" value="${esc(x.contact || '')}"></div></div>
+    <label for="suS">What they supply</label><input id="suS" maxlength="120" value="${esc(x.supplies || '')}" placeholder="Milk, cream, cheese">
+    <label for="suT">Payment terms</label><input id="suT" maxlength="60" value="${esc(x.terms || '')}" placeholder="Pay weekly / cash on delivery / 30 days">
+    <label for="suO">Amount you already owed them before using this ($)</label><input id="suO" type="number" step="0.01" value="${esc(String(x.opening || 0))}">
+    <label for="suNote">Notes</label><input id="suNote" maxlength="200" value="${esc(x.notes || '')}">
+    <button class="btn" type="button" id="suOk" style="margin-top:12px">Save</button>`);
+  $('#suOk').onclick = async () => { const name = val('suN'); if (!name) return toast('Enter the name');
+    try { await setDoc(doc(db, 'suppliers', s ? s.id : sid()), { name, phone: val('suP'), contact: val('suC'), supplies: val('suS'), terms: val('suT'), opening: Number(val('suO')) || 0, notes: val('suNote'), active: true }, { merge: true }); toast('Saved'); closeSheet(); } catch (e) { toast(errMsg(e)); } };
+}
+function buySheet(sups, cur) {
+  const rate = (site.pos || {}).lbpRate || 89500, ingOpts = `<option value="">— choose —</option>${ings.map(i => `<option value="${esc(i.id)}" data-u="${esc(i.unit)}">${esc(i.name)} (${esc(i.unit)})</option>`).join('')}`;
+  const ingRow = () => `<div class="two" data-bl style="margin:0;gap:8px;grid-template-columns:2fr 1fr 1fr"><select data-bi>${ingOpts}</select><input data-bq type="number" min="0" step="any" placeholder="Qty (g/ml/pcs)"><input data-bc type="number" min="0" step="any" placeholder="Cost"></div>`;
+  const othRow = () => `<div class="two" data-bo style="margin:0;gap:8px;grid-template-columns:1fr 2fr 1fr"><input data-oc list="eCats2" placeholder="Category"><input data-on placeholder="What (e.g. 500 cups)"><input data-oa type="number" min="0" step="any" placeholder="Cost"></div>`;
+  openSheet(head('Record purchase') + `<label for="spSup">Supplier</label>${supSel(sups, cur)}
+    <div class="two"><div><label for="bDate">Date</label><input id="bDate" type="date" value="${todayIso()}"></div><div><label for="bInv">Invoice / receipt no.</label><input id="bInv" maxlength="60"></div></div>
+    <div class="two"><div><label for="bCur">Currency</label><select id="bCur"><option>USD</option><option>LBP</option></select></div><div><label for="bRate">LBP rate</label><input id="bRate" type="number" value="${rate}"></div></div>
+    <h3 style="margin:14px 0 4px;font-size:16px">Ingredients (go into Stock)</h3><p class="note" style="margin:0 0 6px">Quantity in the ingredient's unit: grams, ml or pieces (1 kg = 1000 g). Cost = total for that line.</p><div id="bLines">${ings.length ? ingRow() : '<p class="note">No ingredients yet (Stock tab).</p>'}</div>${ings.length ? '<button class="btn ghost small" type="button" id="bAddL">+ Ingredient line</button>' : ''}
+    <h3 style="margin:14px 0 4px;font-size:16px">Other things (go into Expenses)</h3><div id="bOthers"></div><button class="btn ghost small" type="button" id="bAddO">+ Other line</button>
+    <datalist id="eCats2">${['Packaging', 'Supplies', 'Cleaning', 'Gas', 'Maintenance', 'Other'].map(c => `<option value="${c}">`).join('')}</datalist>
+    <div class="row" style="margin-top:14px;font-size:18px"><b>Total</b><b id="bTot">$0.00</b></div>
+    <label>Paid now</label><div class="chips2" style="gap:8px">${[['all', 'All of it'], ['none', 'Nothing (on credit)'], ['part', 'Part']].map(([k, l], i) => `<button type="button" class="chip" data-bp="${k}" aria-pressed="${i === 0}">${l}</button>`).join('')}</div>
+    <div id="bPartBox" hidden><label for="bPart">Amount paid now (same currency)</label><input id="bPart" type="number" min="0" step="any"></div>
+    <div id="bMethBox"><label for="bMeth">Paid with</label><select id="bMeth">${PAY_METHODS.map(([k, l]) => `<option value="${k}">${l}</option>`).join('')}</select></div>
+    <label for="bNote">Note</label><input id="bNote" maxlength="200">
+    <button class="btn" type="button" id="bOk" style="margin-top:12px;width:100%">Save purchase</button>`);
+  let payMode = 'all'; const box = $('#sheetBox');
+  const total = () => [...box.querySelectorAll('[data-bc]')].reduce((t, i) => t + (Number(i.value) || 0), 0) + [...box.querySelectorAll('[data-oa]')].reduce((t, i) => t + (Number(i.value) || 0), 0);
+  const upd = () => { const t = total(), lbp = $('#bCur').value === 'LBP'; $('#bTot').textContent = lbp ? `${Math.round(t).toLocaleString('en-US')} LBP (${money(t / (Number($('#bRate').value) || 1))})` : money(t);
+    $('#bPartBox').hidden = payMode !== 'part'; $('#bMethBox').hidden = payMode === 'none'; };
+  box.oninput = upd; box.onchange = upd;
+  if ($('#bAddL')) $('#bAddL').onclick = () => { $('#bLines').insertAdjacentHTML('beforeend', ingRow()); };
+  $('#bAddO').onclick = () => { $('#bOthers').insertAdjacentHTML('beforeend', othRow()); };
+  if (!ings.length) $('#bAddO').click();
+  box.querySelectorAll('[data-bp]').forEach(b => { b.onclick = () => { payMode = b.dataset.bp; box.querySelectorAll('[data-bp]').forEach(x => x.setAttribute('aria-pressed', String(x === b))); upd(); }; });
+  const id = sid();
+  $('#bOk').onclick = async e => {
+    const lines = [...box.querySelectorAll('[data-bl]')].map(r => ({ ing: r.querySelector('[data-bi]').value, qty: Number(r.querySelector('[data-bq]').value), cost: Number(r.querySelector('[data-bc]').value) })).filter(l => l.ing || l.qty || l.cost);
+    const others = [...box.querySelectorAll('[data-bo]')].map(r => ({ category: r.querySelector('[data-oc]').value.trim(), note: r.querySelector('[data-on]').value.trim(), amount: Number(r.querySelector('[data-oa]').value) })).filter(o => o.amount || o.note);
+    if (lines.some(l => !l.ing || !(l.qty > 0) || !(l.cost >= 0))) return toast('Each ingredient line needs the ingredient, quantity and cost');
+    if (others.some(o => !(o.amount > 0))) return toast('Each other line needs a cost');
+    if (!lines.length && !others.length) return toast('Add at least one line');
+    const t = total(), paid = payMode === 'all' ? t : payMode === 'none' ? 0 : Number(val('bPart')) || 0;
+    if (paid > t + 0.001) return toast('Paid now is more than the total');
+    e.target.disabled = true;
+    try { const r = await rpc('supplier_purchase', { p: { id, supplierId: $('#spSup').value, date: $('#bDate').value, invoice: val('bInv'), note: val('bNote'), currency: $('#bCur').value, rate: Number($('#bRate').value) || null, lines, others, paid, method: $('#bMeth').value } });
+      toast(`Purchase saved · ${money(r.totalUsd)}${r.totalUsd - r.paidUsd > 0.005 ? ` · you owe ${money(r.totalUsd - r.paidUsd)} more` : ' · paid'}`); supOpen = $('#spSup').value; closeSheet(); }
+    catch (err) { e.target.disabled = false; toast(errMsg(err)); }
+  };
+}
+function paySheet(sups, cur, bal) {
+  const rate = (site.pos || {}).lbpRate || 89500;
+  openSheet(head('Pay a supplier') + `<label for="spSup">Supplier</label>${supSel(sups, cur)}<p class="note" id="pyOwe"></p>
+    <div class="two"><div><label for="pyAmt">Amount</label><input id="pyAmt" type="number" min="0" step="any" inputmode="decimal"></div><div><label for="pyCur">Currency</label><select id="pyCur"><option>USD</option><option>LBP</option></select></div></div>
+    <div class="two"><div><label for="pyDate">Date</label><input id="pyDate" type="date" value="${todayIso()}"></div><div><label for="pyMeth">Paid with</label><select id="pyMeth">${PAY_METHODS.map(([k, l]) => `<option value="${k}">${l}</option>`).join('')}</select></div></div>
+    <label for="pyRate">LBP rate</label><input id="pyRate" type="number" value="${rate}"><label for="pyNote">Note</label><input id="pyNote" maxlength="200">
+    <button class="btn" type="button" id="pyOk" style="margin-top:12px;width:100%">Save payment</button>`);
+  const owe = () => { const b = bal($('#spSup').value); $('#pyOwe').innerHTML = b > 0.005 ? `You owe <b>${money(b)}</b>. <button class="btn ghost small" type="button" id="pyAll">Pay all</button>` : 'Nothing owed right now.'; if ($('#pyAll')) $('#pyAll').onclick = () => { $('#pyCur').value = 'USD'; $('#pyAmt').value = b.toFixed(2); }; };
+  $('#spSup').onchange = owe; owe();
+  const id = sid();
+  $('#pyOk').onclick = async e => { const amount = Number(val('pyAmt')); if (!(amount > 0)) return toast('Enter the amount'); e.target.disabled = true;
+    try { await rpc('supplier_payment', { p: { id, supplierId: $('#spSup').value, amount, currency: $('#pyCur').value, rate: Number(val('pyRate')) || null, date: $('#pyDate').value, method: $('#pyMeth').value, note: val('pyNote') } });
+      toast('Payment saved'); supOpen = $('#spSup').value; closeSheet(); } catch (err) { e.target.disabled = false; toast(errMsg(err)); } };
+}
+function statement(s, moves) {
+  const list = moves.filter(m => m.supplierId === s.id).sort((a, b) => String(a.date).localeCompare(String(b.date)) || ms(a.at) - ms(b.at));
+  let run = Number(s.opening) || 0;
+  const rows = list.map(m => { run += mUsd(m); const what = m.type === 'bill' ? `Purchase${m.invoice ? ' · inv ' + esc(m.invoice) : ''}${(m.lines || []).length ? `<br><small class="flav">${m.lines.map(l => esc(l.name || l.category || '') + (l.qty ? ` ${l.qty}` : '') + (l.note ? ` ${esc(l.note)}` : '')).join(', ')}</small>` : ''}` : `Payment · ${esc((PAY_METHODS.find(x => x[0] === m.method) || [, m.method])[1])}${m.note ? `<br><small class="flav">${esc(m.note)}</small>` : ''}`;
+    return { m, html: `<tr><td>${esc(m.date)}</td><td>${what}</td><td class="num">${m.type === 'bill' ? amtTxt(m) : ''}</td><td class="num">${m.type === 'payment' ? amtTxt(m) : ''}</td><td class="num"><b>${money(run)}</b></td><td><button class="btn ghost small" type="button" data-smdel="${esc(m.id)}">✕</button></td></tr>` }; });
+  openSheet(head(s.name) + `<p class="flav">${esc([s.supplies, s.phone, s.terms].filter(Boolean).join(' · '))}</p>
+    <div class="stat" style="margin:10px 0">Balance<b style="color:${run > 0.005 ? 'var(--bad)' : 'inherit'}">${run > 0.005 ? 'You owe ' + money(run) : run < -0.005 ? 'Credit ' + money(-run) : 'Settled'}</b></div>
+    <div class="scroll"><table><thead><tr><th>Date</th><th>What</th><th class="num">Bought</th><th class="num">Paid</th><th class="num">Balance $</th><th></th></tr></thead><tbody>
+    ${(Number(s.opening) ? `<tr><td></td><td>Opening balance</td><td class="num">${money(s.opening)}</td><td></td><td class="num"><b>${money(s.opening)}</b></td><td></td></tr>` : '') + rows.map(r => r.html).join('') || '<tr><td colspan="6">Nothing yet.</td></tr>'}</tbody></table></div>
+    <p class="note">Deleting a purchase removes it from what you owe and from Expenses, but not from Stock (use Stock → Waste / adjust for that).</p>
+    <button class="btn ghost small" type="button" id="stCsv">⬇ Statement (CSV / Excel)</button>`);
+  $('#stCsv').onclick = () => { let r2 = Number(s.opening) || 0; const rowsCsv = [['date', 'type', 'invoice', 'details', 'currency', 'amount', 'amount usd', 'balance usd'], ...list.map(m => { r2 += mUsd(m); return [m.date, m.type === 'bill' ? 'purchase' : 'payment', m.invoice || '', (m.lines || []).map(l => (l.name || l.category || '') + (l.qty ? ' ' + l.qty : '')).join('; ') || m.note || '', m.currency, m.amount, m.amountUsd, r2.toFixed(2)]; })];
+    const csv = '﻿' + rowsCsv.map(r => r.map(c => `"${String(c ?? '').replace(/"/g, '""')}"`).join(',')).join('\r\n'); const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' })); a.download = `crunchi-supplier-${s.name.replace(/\W+/g, '-')}.csv`; a.click(); };
+  $('#sheetBox').querySelectorAll('[data-smdel]').forEach(b => { b.onclick = async () => { if (!confirmTwice(b)) return; const m = list.find(x => x.id === b.dataset.smdel);
+    try { for (const l of (m.lines || [])) if (l.expenseId) await deleteDoc(doc(db, 'expenses', l.expenseId)); for (const x of list.filter(y => y.billId === m.id)) await deleteDoc(doc(db, 'supplier_moves', x.id)); await deleteDoc(doc(db, 'supplier_moves', m.id)); toast('Deleted'); supOpen = s.id; closeSheet(); } catch (err) { toast(errMsg(err)); } }; });
 }

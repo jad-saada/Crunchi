@@ -198,6 +198,25 @@ const POS = {
   pos_paid_out({ p_amount, p_currency, p_category, p_note, p_client_id }) { if (p_client_id && col('expenses')[p_client_id]) return { id: p_client_id, duplicate: true }; const u = curUser(); const o = openShiftOf(u.uid); if (!o) throw new Error('Open a shift first.'); if (!(p_amount > 0)) throw new Error('Enter the amount paid out.'); if (!String(p_note || '').trim()) throw new Error('Write what the money was for.');
     const rate = ((col('settings').site || {}).pos || {}).lbpRate || 89500; const id = p_client_id || newId();
     col('expenses')[id] = { date: new Date().toISOString().slice(0, 10), category: p_category || 'Other', amount: p_amount, currency: p_currency, rate, amountUsd: r2(p_currency === 'USD' ? p_amount : p_amount / rate), note: p_note, paidFrom: 'drawer', shiftId: o[0], staffId: u.uid, by: staffName(u.uid), at: { _ts: Date.now() } }; commit(); return { id }; },
+  supplier_purchase({ p }) {
+    const u = curUser(); if (!u || !isAdminU(u.uid)) throw new Error('Only the owner can record purchases.'); if (col('supplier_moves')[p.id]) return { id: p.id, duplicate: true };
+    const sup = col('suppliers')[p.supplierId]; if (!sup) throw new Error('Choose the supplier.');
+    const cur = p.currency === 'LBP' ? 'LBP' : 'USD', rate = cur === 'LBP' ? Number(p.rate) || 89500 : 1, date = p.date || new Date().toISOString().slice(0, 10); let tot = 0; const lines = [];
+    (p.lines || []).forEach(l => { const ing = col('ingredients')[l.ing]; if (!ing || !(l.qty > 0) || !(l.cost >= 0)) throw new Error('Each ingredient line needs a quantity and a cost.');
+      const have = Math.max(0, ing.stock || 0), usd = l.cost / rate; ing.cost = have + l.qty > 0 ? (have * (ing.cost || 0) + usd) / (have + l.qty) : ing.cost; ing.stock = (ing.stock || 0) + l.qty; lines.push({ ing: l.ing, name: ing.name, qty: l.qty, cost: l.cost }); tot += l.cost; });
+    (p.others || []).forEach((o, i) => { if (!(o.amount > 0)) throw new Error('Each other line needs an amount.'); const eid = p.id + '-e' + i;
+      col('expenses')[eid] = { date, category: o.category || 'Supplies', amount: o.amount, currency: cur, rate, amountUsd: Math.round(o.amount / rate * 100) / 100, note: sup.name + (o.note ? ' · ' + o.note : ''), paidFrom: 'supplier', supplierId: p.supplierId, at: { _ts: Date.now() } };
+      lines.push({ category: o.category || 'Supplies', note: o.note, cost: o.amount, expenseId: eid }); tot += o.amount; });
+    if (!lines.length) throw new Error('Add at least one line.');
+    col('supplier_moves')[p.id] = { supplierId: p.supplierId, type: 'bill', date, amount: tot, currency: cur, rate, amountUsd: Math.round(tot / rate * 100) / 100, invoice: p.invoice || '', note: p.note || '', lines, at: { _ts: Date.now() } };
+    const paid = Math.min(Math.max(Number(p.paid) || 0, 0), tot);
+    if (paid > 0) col('supplier_moves')[p.id + '-p'] = { supplierId: p.supplierId, type: 'payment', date, amount: paid, currency: cur, rate, amountUsd: Math.round(paid / rate * 100) / 100, method: p.method || 'cash', billId: p.id, at: { _ts: Date.now() } };
+    commit(); return { id: p.id, totalUsd: Math.round(tot / rate * 100) / 100, paidUsd: Math.round(paid / rate * 100) / 100 }; },
+  supplier_payment({ p }) {
+    const u = curUser(); if (!u || !isAdminU(u.uid)) throw new Error('Only the owner can record supplier payments.'); if (!col('suppliers')[p.supplierId]) throw new Error('Choose the supplier.'); if (!(p.amount > 0)) throw new Error('Enter the amount paid.');
+    const cur = p.currency === 'LBP' ? 'LBP' : 'USD', rate = cur === 'LBP' ? Number(p.rate) || 89500 : 1;
+    col('supplier_moves')[p.id] = { supplierId: p.supplierId, type: 'payment', date: p.date || new Date().toISOString().slice(0, 10), amount: p.amount, currency: cur, rate, amountUsd: Math.round(p.amount / rate * 100) / 100, method: p.method || 'cash', note: p.note || '', at: { _ts: Date.now() } };
+    commit(); return { id: p.id, amountUsd: Math.round(p.amount / rate * 100) / 100 }; },
   check_promo({ p_code, p_subtotal }) { const u = curUser(); if (!u) throw new Error('Please sign in.'); return promoEval(p_code, u.uid, p_subtotal); },
   admin_backup_list() { return (store.backups || []).map(b => ({ id: b.id, at: b.at, kind: b.kind, bytes: JSON.stringify(b.data).length })); },
   admin_backup_get({ p_id }) { store.backups ||= []; if (p_id == null) { const b = { id: Date.now(), at: new Date().toISOString(), kind: 'manual', data: { app: 'crunchi', version: 1, takenAt: new Date().toISOString(), tables: JSON.parse(JSON.stringify(store.cols)) } }; store.backups = [b, ...store.backups].slice(0, 8); commit(); return b.data; } const b = store.backups.find(x => x.id === p_id); return b ? b.data : null; },
