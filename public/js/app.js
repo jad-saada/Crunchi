@@ -35,7 +35,7 @@ function hoursText() {
 function renderShell() {
   document.title = (site.shopName || 'Crunchi') + ' — ' + t('order');
   $('#logo').textContent = site.shopName || 'Crunchi';
-  $('#langBtn').textContent = AR() ? 'English' : 'عربي'; $('#langBtn').lang = AR() ? 'en' : 'ar';
+  $('#langBtn').innerHTML = AR() ? '<span class="lf">English</span><span class="ls">EN</span>' : '<span class="lf">عربي</span><span class="ls">ع</span>'; $('#langBtn').lang = AR() ? 'en' : 'ar'; $('#langBtn').classList.add('lang');
   const st = openState(site); const ban = [];
   if (!st.open) ban.push(`<div class="banner closed">${st.paused ? t('paused') : t('closedBanner', { t: st.at ? (st.nextDay === 0 ? t('opensAt', { t: fmtTime(st.at, AR()) }) : t('opensDay', { d: t('days')[st.nextDow], t: fmtTime(st.at, AR()) })) : t('laterTxt') })}</div>`);
   const ann = L(site, 'announcement'); if (ann) ban.push(`<div class="banner">${esc(ann)}</div>`);
@@ -49,7 +49,7 @@ function renderShell() {
   const opensTxt = st.at ? (st.nextDay === 0 ? t('opensAt', { t: fmtTime(st.at, AR()) }) : t('opensDay', { d: t('days')[st.nextDow], t: fmtTime(st.at, AR()) })) : t('laterTxt');
   $('#placeBtn').textContent = !st.open ? (st.paused ? t('paused').split('.')[0] : t('closedBtn', { t: opensTxt })) : user ? t('placeOrder') : t('loginToOrder');
   $('#orderNote').hidden = !!user;
-  $('#acctBtn').textContent = user ? t('myCrunchi') : t('login');
+  $('#acctBtn').innerHTML = `<span class="lf">${esc(user ? t('myCrunchi') : t('login'))}</span><span class="ls" aria-hidden="true">👤</span>`; $('#acctBtn').classList.add('lang'); $('#acctBtn').setAttribute('aria-label', user ? t('myCrunchi') : t('login'));
   $('#forgot2').href = `https://wa.me/${waNum()}?text=${encodeURIComponent('Hi Crunchi, I forgot my app password. My phone number is: ')}`;
   $('#forgot').href = `https://wa.me/${waNum()}?text=${encodeURIComponent('Hi Crunchi, I forgot my app password. My phone number is: ')}`;
   $('#termsText').textContent = L(site, 'terms');
