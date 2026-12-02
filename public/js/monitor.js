@@ -1,6 +1,6 @@
 // Reports unexpected errors to the owner (Admin → Settings → App errors). Never shows anything to the user.
 import { DEMO, rpc } from './fb.js';
-export const VERSION = 'v24';
+export const VERSION = 'v25';
 const IGNORE = /ResizeObserver|^Script error\.?$|No connection|Failed to fetch|NetworkError|Load failed|network request failed|AbortError|cancelled/i;
 export function startMonitor(page) {
   if (DEMO) return;

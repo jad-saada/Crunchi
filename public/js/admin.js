@@ -620,6 +620,7 @@ function settings() {
     <label for="posHead">Receipt header (one line each: address, phone…)</label><textarea id="posHead" rows="3">${esc((s.pos || {}).receiptHeader ?? 'Deir Qanoun El Nahr\nWhatsApp 70 628 318 · @crunchi.lb')}</textarea>
     <label for="posFoot">Receipt footer</label><input id="posFoot" value="${esc((s.pos || {}).receiptFooter ?? 'Thank you! Order online & earn points.')}">
     <label class="check"><input type="checkbox" id="posCard" ${(s.pos || {}).card !== false ? 'checked' : ''}> Accept card at the counter</label>
+    <label for="posDrv">Delivery orders: driver ticket</label><select id="posDrv">${[['two', 'Two separate tickets (shop + driver)'], ['one', 'One ticket with a tear-off driver copy'], ['none', 'Shop ticket only, no driver copy']].map(([k, l]) => `<option value="${k}"${((s.pos || {}).driverTicket || 'two') === k ? ' selected' : ''}>${l}</option>`).join('')}</select>
     <label class="check"><input type="checkbox" id="posAuto" ${(s.pos || {}).autoSoldOut ? 'checked' : ''}> Show items as sold out automatically when an ingredient in their recipe reaches 0 (only turn on once your stock is accurate)</label>`)}
   ${box('Community & registration', `<label class="check"><input type="checkbox" id="sCom" ${s.communityEnabled !== false ? 'checked' : ''}> Show the community wall</label>
     <label class="check"><input type="checkbox" id="sApprove" ${s.communityApproval !== false ? 'checked' : ''}> Customer posts need my approval before they show</label>
@@ -644,7 +645,7 @@ function settings() {
       pointsPerDollar: Number(val('sRate')) || 0, rewards: parseLines(val('sRw')).map(x => ({ label: x.name, points: x.price })),
       referral: { enabled: $('#rOn').checked, referrerPoints: Number(val('rA')) || 0, newPoints: Number(val('rB')) || 0 }, postOfMonthPoints: Number(val('pom')) || 0, emailVerifyEnabled: $('#emOn').checked, emailBonusPoints: Number(val('emPts')) || 0,
       birthdayOffer: { title: val('sBt'), titleAr: val('sBtAr'), desc: val('sBd'), descAr: val('sBdAr') },
-      pos: { lbpRate: Number(val('posRate')) || 89500, roundLbp: Number(val('posRound')) || 5000, maxDiscountPct: Math.min(100, Math.max(0, Number(val('posDisc')) || 0)), changeIn: $('#posChange').value, receiptHeader: $('#posHead').value.trim(), receiptFooter: val('posFoot'), card: $('#posCard').checked, autoSoldOut: $('#posAuto').checked },
+      pos: { lbpRate: Number(val('posRate')) || 89500, roundLbp: Number(val('posRound')) || 5000, maxDiscountPct: Math.min(100, Math.max(0, Number(val('posDisc')) || 0)), changeIn: $('#posChange').value, receiptHeader: $('#posHead').value.trim(), receiptFooter: val('posFoot'), card: $('#posCard').checked, autoSoldOut: $('#posAuto').checked, driverTicket: $('#posDrv').value },
       communityEnabled: $('#sCom').checked, communityApproval: $('#sApprove').checked, communityTitle: val('sCt'), communityTitleAr: val('sCtAr'), communityIntro: val('sCi'), communityIntroAr: val('sCiAr'), terms: val('sTerms'), termsAr: val('sTermsAr')
     }, { merge: true });
     toast('Settings saved');

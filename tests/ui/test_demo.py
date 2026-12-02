@@ -111,12 +111,15 @@ def t_counter_delivery_order(pg):
     n0 = pg.evaluate('window.__prints.length'); pg.click('#paySend'); pg.wait_for_timeout(800)
     t = pg.evaluate('window.__prints[window.__prints.length-1]')
     assert pg.evaluate('window.__prints.length') == n0 + 1, 'ticket printed on send'
-    for part in ['DELIVERY', 'Ali', '71 222 333', 'Tyre', 'Near the school', 'COLLECT', 'DRIVER COPY']:
+    assert 'pgcut' in pg.inner_html('#receipt'), 'driver ticket on its own page by default'
+    for part in ['DELIVERY', 'Ali', '71 222 333', 'Tyre', 'Near the school', 'COLLECT', 'DRIVER TICKET']:
         assert part in t, f'ticket shows {part}'
     assert '<img' in pg.inner_html('#receipt'), 'location QR rendered on ticket'
     if os.environ.get('SHOT'):
         pg.evaluate("()=>{const r=document.getElementById('receipt');r.style.cssText='display:block!important;position:fixed;inset:0 auto auto 0;width:300px;z-index:99999;background:#fff;color:#000;padding:10px;font:12px monospace;max-height:none';}")
         pg.set_viewport_size({'width': 1280, 'height': 1900}); pg.locator('#receipt').screenshot(path=os.environ['SHOT'])
+        pg.evaluate("()=>{document.getElementById('receipt').style.cssText=''}"); pg.emulate_media(media='print')
+        open(os.environ['SHOT'] + '.pdf', 'wb').write(pg.pdf(width='80mm', print_background=True)); pg.emulate_media(media='screen')
     o = [x for x in pg.evaluate(DB)['orders'].values() if x.get('source') == 'counter'][-1]
     assert o['deliveryFee'] == 3 and o['status'] == 'preparing', f'order saved for later: {o.get("deliveryFee")} {o.get("status")}'
     assert pg.evaluate("document.querySelector('[data-md=now]').getAttribute('aria-pressed')") == 'true', 'counter back to normal sale'
