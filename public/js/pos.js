@@ -165,12 +165,16 @@ function itemPicker(x) {
   };
 }
 function builderPicker(bi) {
-  const base = builder.bases[bi]; let fl = null, fee = 0; const tops = new Set();
+  // stays open after "Add" so several sweets can be built in a row; "Done" closes it
+  const base = builder.bases[bi]; let fl = null, fee = 0, tops = new Set(), last = null; const added = [];
   const price = () => r2(Number(base.price) + fee + [...tops].reduce((t, i) => t + Number(builder.toppings[i].price || 0), 0));
-  const draw = () => openModal(`<h3>${esc(en(base.name))}</h3>
+  const line = () => { const parts = [fl ? en(fl) : '', ...[...tops].map(i => '+' + en(builder.toppings[i].name))].filter(Boolean);
+    return { name: en(base.name), nameAr: ar(base.name), detail: parts.join(', '), price: price(), ref: { k: 'b', base: en(base.name), flavor: fl ? en(fl) : null, tops: [...tops].map(i => en(builder.toppings[i].name)) } }; };
+  const draw = () => openModal(`<div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><h3 style="margin:0">${esc(en(base.name))}${added.length ? ` <span class="pill ready">${added.length} added</span>` : ''}</h3></div>
+    ${added.length ? `<div class="sub" style="margin:6px 0">✓ ${added.map(x => esc(x.detail || x.name)).join(' · ')}</div>` : ''}
     ${(builder.tiers || []).map(tr => `<div class="sub">${esc(en(tr.name))} ${tr.fee ? '+' + money(tr.fee) : '· included'}</div><div class="chips2">${tr.flavors.map(f => `<button type="button" class="chip" data-bf="${esc(f)}" data-fee="${Number(tr.fee) || 0}" aria-pressed="${fl === f}">${esc(en(f))}</button>`).join('')}</div>`).join('')}
     ${(builder.toppings || []).length ? `<div class="sub">Toppings</div><div class="chips2">${builder.toppings.map((t, i) => `<button type="button" class="chip" data-bt="${i}" aria-pressed="${tops.has(i)}">${esc(en(t.name))} +${money(t.price)}</button>`).join('')}</div>` : ''}
-    <div style="display:flex;gap:8px;margin-top:12px"><button class="btn" type="button" id="bkAdd" style="flex:1">Add · ${money(price())}</button><button class="btn ghost" type="button" data-close>Cancel</button></div>`);
+    <div style="display:flex;gap:8px;margin-top:12px"><button class="btn" type="button" id="bkAdd" style="flex:1">Add · ${money(price())}</button>${last ? `<button class="btn ghost" type="button" id="bkAgain">+1 same</button>` : ''}<button class="btn ghost" type="button" id="bkDone">${added.length ? '✓ Done' : 'Cancel'}</button></div>`);
   draw();
   $('#mbox').onclick = e => {
     const f = e.target.closest('[data-bf]'), t = e.target.closest('[data-bt]');
@@ -178,9 +182,11 @@ function builderPicker(bi) {
     else if (t) { const i = +t.dataset.bt; tops.has(i) ? tops.delete(i) : tops.add(i); draw(); }
     else if (e.target.id === 'bkAdd') {
       if ((builder.tiers || []).length && !fl) return toast('Pick a flavor');
-      const parts = [fl ? en(fl) : '', ...[...tops].map(i => '+' + en(builder.toppings[i].name))].filter(Boolean);
-      addLine({ name: en(base.name), nameAr: ar(base.name), detail: parts.join(', '), price: price(), ref: { k: 'b', base: en(base.name), flavor: fl ? en(fl) : null, tops: [...tops].map(i => en(builder.toppings[i].name)) } }); closeModal(); $('#mbox').onclick = null;
+      last = line(); addLine({ ...last }); added.push(last);
+      fl = null; fee = 0; tops = new Set(); draw(); toast(`Added: ${en(base.name)}${last.detail ? ' · ' + last.detail : ''}`);
     }
+    else if (e.target.id === 'bkAgain' && last) { addLine({ ...last }); added.push(last); draw(); toast(`Added again: ${last.detail || last.name}`); }
+    else if (e.target.id === 'bkDone') { closeModal(); $('#mbox').onclick = null; }
   };
 }
 

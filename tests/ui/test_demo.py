@@ -219,6 +219,22 @@ def t_suppliers(ctx):
     a.close()
 
 
+def t_builder_multi(pg):
+    n0 = pg.locator('#lines .ln').count()
+    pg.click('[data-tab="__build"]'); pg.wait_for_timeout(200)
+    pg.locator('[data-base]').first.click(); pg.wait_for_timeout(200)
+    pg.locator('[data-bf]').nth(0).click(); pg.click('#bkAdd'); pg.wait_for_timeout(200)
+    assert pg.is_visible('#modal.on') and pg.locator('[data-bf][aria-pressed="true"]').count() == 0, 'builder stays open, choices cleared'
+    pg.locator('[data-bf]').nth(1).click(); pg.locator('[data-bt]').first.click(); pg.click('#bkAdd'); pg.wait_for_timeout(200)
+    pg.click('#bkAgain'); pg.wait_for_timeout(200)
+    assert '3 added' in pg.inner_text('#mbox'), 'counter of sweets added'
+    pg.click('#bkDone'); pg.wait_for_timeout(200)
+    assert not pg.is_visible('#modal.on') and pg.locator('#tabs [aria-pressed="true"]').inner_text().endswith('Build your sweet'), 'still on Build your sweet'
+    assert pg.locator('#lines .ln').count() == n0 + 2, 'two different sweets on the ticket (same-again merged into quantity)'
+    pg.click('#clearBtn'); pg.wait_for_timeout(200)
+    pg.locator('#tabs [data-tab]').first.click(); pg.wait_for_timeout(200)
+
+
 def t_cash_up(pg):
     pg.click('#shiftBtn'); pg.wait_for_timeout(600)
     txt = pg.inner_text('#mbox')
@@ -243,7 +259,7 @@ def main():
         ctx = b.new_context(viewport={'width': 1024, 'height': 760})
         ctx.add_init_script("window.__prints=[]; window.print=()=>{ window.__prints.push(document.getElementById('receipt').innerText); };")
         pg = owner_with_shift(ctx)
-        tests = [('counter sale, points, change', lambda: t_counter_sale_points_and_change(pg)), ('underpaid cash blocked', lambda: t_underpaid_blocked(pg)),
+        tests = [('counter sale, points, change', lambda: t_counter_sale_points_and_change(pg)), ('build several sweets in a row', lambda: t_builder_multi(pg)), ('underpaid cash blocked', lambda: t_underpaid_blocked(pg)),
                  ('offline then sync', lambda: t_offline_then_sync(pg)), ('online order flow', lambda: t_online_order_flow(ctx, pg)), ('order source + double-entry guard', lambda: t_order_source_and_double_entry(ctx, pg)), ('counter delivery order + ticket', lambda: t_counter_delivery_order(pg)), ('delivery from member ID + saved address', lambda: t_delivery_from_member_id(pg)),
                  ('driver out + drivers panel + delivered', lambda: t_drivers(pg)), ('receipt in Arabic / both', lambda: t_receipt_arabic(pg)), ('app promo code', lambda: t_app_promo(ctx)), ('suppliers: purchase, part-paid, LBP payment', lambda: t_suppliers(ctx)),
                  ('cash-up + Z report', lambda: t_cash_up(pg)), ('admin screens load', lambda: t_admin_screens(ctx))]
