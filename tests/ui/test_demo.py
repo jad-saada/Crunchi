@@ -1,3 +1,4 @@
+import os
 """Crunchi screen tests — run the real pages in demo mode (no database, nothing leaves the browser).
 
 Usage:  pip install playwright && playwright install chromium
@@ -99,10 +100,32 @@ def t_order_source_and_double_entry(ctx, pg):
     assert pg.evaluate("document.querySelector('[data-ch=walkin]').getAttribute('aria-pressed')") == 'true', 'source resets to walk-in'
 
 
+def t_counter_delivery_order(pg):
+    pg.evaluate("""()=>{const s=JSON.parse(localStorage.getItem('crunchiDemoDB5')); s.cols.settings.site.delivery={enabled:true,minOrder:0,areas:[{name:'Deir Qanoun El Nahr / دير قانون النهر',fee:1},{name:'Tyre / صور',fee:3}]}; localStorage.setItem('crunchiDemoDB5',JSON.stringify(s));}""")
+    pg.reload(); pg.wait_for_timeout(1500)
+    add_item(pg)
+    pg.click('[data-md="Delivery"]'); pg.wait_for_timeout(300)
+    pg.fill('#dName', 'Ali'); pg.fill('#dPhone', '71 222 333'); pg.select_option('#dArea', 'Tyre'); pg.fill('#dAddr', 'Near the school, bldg 4'); pg.click('#dOk2')
+    assert 'Delivery (Tyre)' in pg.inner_text('#tot'), 'delivery fee shown in totals'
+    assert pg.is_visible('#paySend') and not pg.is_visible('#payCash'), 'send button replaces payment'
+    n0 = pg.evaluate('window.__prints.length'); pg.click('#paySend'); pg.wait_for_timeout(800)
+    t = pg.evaluate('window.__prints[window.__prints.length-1]')
+    assert pg.evaluate('window.__prints.length') == n0 + 1, 'ticket printed on send'
+    for part in ['DELIVERY', 'Ali', '71 222 333', 'Tyre', 'Near the school', 'COLLECT', 'DRIVER COPY']:
+        assert part in t, f'ticket shows {part}'
+    assert '<img' in pg.inner_html('#receipt'), 'location QR rendered on ticket'
+    if os.environ.get('SHOT'):
+        pg.evaluate("()=>{const r=document.getElementById('receipt');r.style.cssText='display:block!important;position:fixed;inset:0 auto auto 0;width:300px;z-index:99999;background:#fff;color:#000;padding:10px;font:12px monospace;max-height:none';}")
+        pg.set_viewport_size({'width': 1280, 'height': 1900}); pg.locator('#receipt').screenshot(path=os.environ['SHOT'])
+    o = [x for x in pg.evaluate(DB)['orders'].values() if x.get('source') == 'counter'][-1]
+    assert o['deliveryFee'] == 3 and o['status'] == 'preparing', f'order saved for later: {o.get("deliveryFee")} {o.get("status")}'
+    assert pg.evaluate("document.querySelector('[data-md=now]').getAttribute('aria-pressed')") == 'true', 'counter back to normal sale'
+
+
 def t_cash_up(pg):
     pg.click('#shiftBtn'); pg.wait_for_timeout(600)
     txt = pg.inner_text('#mbox')
-    assert 'incl. online orders' in txt and 'Paid out of drawer' in txt, 'shift summary includes online + paid-out'
+    assert 'incl. app & delivery orders' in txt and 'Paid out of drawer' in txt, 'shift summary includes online + paid-out'
     pg.fill('#kUsd', '0'); pg.fill('#kLbp', '0'); pg.click('#kClose'); pg.wait_for_timeout(800)
     assert pg.is_visible('#sOpen'), 'shift closed'
     assert 'Z REPORT' in pg.evaluate('window.__prints[window.__prints.length-1]'), 'Z report printed'
@@ -124,7 +147,7 @@ def main():
         ctx.add_init_script("window.__prints=[]; window.print=()=>{ window.__prints.push(document.getElementById('receipt').innerText); };")
         pg = owner_with_shift(ctx)
         tests = [('counter sale, points, change', lambda: t_counter_sale_points_and_change(pg)), ('underpaid cash blocked', lambda: t_underpaid_blocked(pg)),
-                 ('offline then sync', lambda: t_offline_then_sync(pg)), ('online order flow', lambda: t_online_order_flow(ctx, pg)), ('order source + double-entry guard', lambda: t_order_source_and_double_entry(ctx, pg)),
+                 ('offline then sync', lambda: t_offline_then_sync(pg)), ('online order flow', lambda: t_online_order_flow(ctx, pg)), ('order source + double-entry guard', lambda: t_order_source_and_double_entry(ctx, pg)), ('counter delivery order + ticket', lambda: t_counter_delivery_order(pg)),
                  ('cash-up + Z report', lambda: t_cash_up(pg)), ('admin screens load', lambda: t_admin_screens(ctx))]
         for name, fn in tests:
             try: fn(); print('PASS', name)

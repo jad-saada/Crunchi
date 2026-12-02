@@ -195,6 +195,15 @@ const POS = {
     else if (p_action === 'paid' || p_action === 'unpaid') o.paid = p_action === 'paid';
     else throw new Error('Unknown action.');
     commit(); return { points: pts, referral: false }; },
+  pos_create_order({ p }) {
+    const u = curUser(); if (!u || !isStaffU(u.uid)) throw new Error('Only cashiers can take orders.'); if (col('orders')[p.id]) return { id: p.id, duplicate: true };
+    const d = p.delivery || {}; if (!d.name) throw new Error("Enter the customer's name."); if (String(d.phone || '').replace(/\D/g, '').length < 7) throw new Error("Enter the customer's phone number.");
+    const site = col('settings').site || {}; const a = ((site.delivery || {}).areas || []).find(x => String(x.name).split(' / ')[0].trim() === d.area); const fee = p.mode === 'Delivery' ? Number((a || {}).fee) || 0 : 0;
+    if (p.mode === 'Delivery' && !d.address) throw new Error('Enter the delivery address.');
+    const sub = r2(p.items.reduce((t, l) => t + l.price * l.q, 0)); const cu = p.customerUid && col('customers')[p.customerUid];
+    col('orders')[p.id] = { source: 'counter', channel: p.channel || 'whatsapp', mode: p.mode, status: 'preparing', paid: false, payment: 'cash', uid: cu ? p.customerUid : '', memberId: cu ? cu.memberId : '', name: d.name, phone: d.phone,
+      area: p.mode === 'Delivery' ? d.area : '', address: p.mode === 'Delivery' ? d.address : '', location: d.location || '', items: p.items, subtotal: sub, deliveryFee: fee, total: r2(sub + fee), notes: p.note || '', pointsAwarded: false, takenBy: staffName(u.uid), createdAt: { _ts: Date.now() } };
+    commit(); return { id: p.id, total: r2(sub + fee), deliveryFee: fee }; },
   pos_set_sold_out({ p_item, p_sold }) { const it = col('items')[p_item]; if (!it) throw new Error('Item not found.'); it.soldOut = !!p_sold; commit(); return { ok: true }; },
   stock_receive({ p_ing, p_qty, p_total_cost, p_note }) { const i = col('ingredients')[p_ing]; if (!i) throw new Error('Ingredient not found.'); if (!(p_qty > 0)) throw new Error('Enter the quantity received.'); if (!(p_total_cost >= 0)) throw new Error('Enter what you paid (0 if free).');
     const have = Math.max(Number(i.stock) || 0, 0); i.cost = (have * (Number(i.cost) || 0) + p_total_cost) / (have + p_qty); i.lastPrice = p_total_cost / p_qty; move(p_ing, p_qty, 'purchase', '', p_note, p_total_cost / p_qty); commit(); return i; },

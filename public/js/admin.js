@@ -78,7 +78,7 @@ try { if ('serviceWorker' in navigator && location.protocol === 'https:') naviga
 const C1 = '#C2930C', C2 = '#4F95DD', C3 = '#D06A97', C4 = '#9B7FD1', C5 = '#3FA58A', CPREV = '#9FB5AA';
 // Where an order came from. Counter sales carry a channel; everything else is the app. Colours validated (incl. colour-blind) on #0E3B2C, always shown with a label.
 const CH_NAMES = { walkin: 'Walk-in', whatsapp: 'WhatsApp', phone: 'Phone', instagram: 'Instagram' };
-const chOf = o => (o.source === 'pos' ? CH_NAMES[o.channel] || 'Walk-in' : 'App');
+const chOf = o => (o.source === 'pos' || o.source === 'counter' ? CH_NAMES[o.channel] || 'Walk-in' : 'App');
 const CH_COL = { 'Walk-in': C1, App: C2, WhatsApp: C3, Phone: C4, Instagram: C5 };
 let dashP = 'today', dashTimer = null, dashBusy = false;
 const PERIODS = [['today', 'Today'], ['yesterday', 'Yesterday'], ['7', 'Last 7 days'], ['30', 'Last 30 days'], ['month', 'This month']];
@@ -117,7 +117,7 @@ async function dash() {
       label = i => { const d = new Date(R.from); d.setDate(d.getDate() + i); return d.toLocaleDateString(undefined, n > 8 ? { day: 'numeric', month: 'short' } : { weekday: 'short', day: 'numeric' }); };
     }
     const pBucket = R.hourly ? bucket : (o => Math.floor((tsOf(o) - R.pFrom.getTime()) / 864e5));
-    const series = keys.map(k => ({ k, l: label(k), c: sum(cur.filter(o => bucket(o) === k && o.source === 'pos'), o => o.total), a: sum(cur.filter(o => bucket(o) === k && o.source !== 'pos'), o => o.total), p: sum(prev.filter(o => pBucket(o) === k), o => o.total), n: cur.filter(o => bucket(o) === k).length }));
+    const series = keys.map(k => ({ k, l: label(k), c: sum(cur.filter(o => bucket(o) === k && (o.source === 'pos' || o.source === 'counter')), o => o.total), a: sum(cur.filter(o => bucket(o) === k && o.source !== 'pos' && o.source !== 'counter'), o => o.total), p: sum(prev.filter(o => pBucket(o) === k), o => o.total), n: cur.filter(o => bucket(o) === k).length }));
     // trend chart: stacked bars (counter + app), previous period as dashed line
     const W = 760, H = 250, padL = 52, padB = 30, padT = 12, cw = W - padL - 8, ch = H - padB - padT;
     const max = Math.max(1, ...series.map(x => Math.max(x.c + x.a, x.p))); const nice = v => { const p = Math.pow(10, Math.floor(Math.log10(v))); return Math.ceil(v / p / (v / p > 5 ? 2 : 1)) * p * (v / p > 5 ? 2 : 1); };

@@ -122,13 +122,15 @@ input,textarea,select{user-select:text;-webkit-user-select:text}
     </div>
     <div class="lines" id="lines"></div>
     <div class="tot" id="tot"></div>
-    <div class="pay"><button class="btn" type="button" id="payCash">Cash</button><button class="btn ghost" type="button" id="payWhish">Whish</button><button class="btn ghost" type="button" id="payCard">Card</button></div>
+    <div class="pay" id="payNow"><button class="btn" type="button" id="payCash">Cash</button><button class="btn ghost" type="button" id="payWhish">Whish</button><button class="btn ghost" type="button" id="payCard">Card</button></div>
+    <div style="padding:0 12px 12px"><button class="btn" type="button" id="paySend" hidden style="width:100%;padding:16px;font-size:17px;justify-content:center"></button></div>
   </aside>
 </section>
 
 <div class="modal" id="modal" role="dialog" aria-modal="true"><div class="box" id="mbox"></div></div>
 <div id="receipt"></div>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
+<script src="js/qr.js"></script>
 <script type="module" src="js/pos.js"></script>
 </body>
 </html>
