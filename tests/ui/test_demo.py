@@ -226,11 +226,10 @@ def t_builder_multi(pg):
     pg.locator('[data-bf]').nth(0).click(); pg.click('#bkAdd'); pg.wait_for_timeout(200)
     assert pg.is_visible('#modal.on') and pg.locator('[data-bf][aria-pressed="true"]').count() == 0, 'builder stays open, choices cleared'
     pg.locator('[data-bf]').nth(1).click(); pg.locator('[data-bt]').first.click(); pg.click('#bkAdd'); pg.wait_for_timeout(200)
-    pg.click('#bkAgain'); pg.wait_for_timeout(200)
-    assert '3 added' in pg.inner_text('#mbox'), 'counter of sweets added'
+    assert '2 added' in pg.inner_text('#mbox'), 'counter of sweets added'
     pg.click('#bkDone'); pg.wait_for_timeout(200)
     assert not pg.is_visible('#modal.on') and pg.locator('#tabs [aria-pressed="true"]').inner_text().endswith('Build your sweet'), 'still on Build your sweet'
-    assert pg.locator('#lines .ln').count() == n0 + 2, 'two different sweets on the ticket (same-again merged into quantity)'
+    assert pg.locator('#lines .ln').count() == n0 + 2, 'two different sweets on the ticket'
     pg.click('#clearBtn'); pg.wait_for_timeout(200)
     pg.locator('#tabs [data-tab]').first.click(); pg.wait_for_timeout(200)
 

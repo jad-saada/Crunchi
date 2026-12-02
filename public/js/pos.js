@@ -174,7 +174,7 @@ function builderPicker(bi) {
     ${added.length ? `<div class="sub" style="margin:6px 0">✓ ${added.map(x => esc(x.detail || x.name)).join(' · ')}</div>` : ''}
     ${(builder.tiers || []).map(tr => `<div class="sub">${esc(en(tr.name))} ${tr.fee ? '+' + money(tr.fee) : '· included'}</div><div class="chips2">${tr.flavors.map(f => `<button type="button" class="chip" data-bf="${esc(f)}" data-fee="${Number(tr.fee) || 0}" aria-pressed="${fl === f}">${esc(en(f))}</button>`).join('')}</div>`).join('')}
     ${(builder.toppings || []).length ? `<div class="sub">Toppings</div><div class="chips2">${builder.toppings.map((t, i) => `<button type="button" class="chip" data-bt="${i}" aria-pressed="${tops.has(i)}">${esc(en(t.name))} +${money(t.price)}</button>`).join('')}</div>` : ''}
-    <div style="display:flex;gap:8px;margin-top:12px"><button class="btn" type="button" id="bkAdd" style="flex:1">Add · ${money(price())}</button>${last ? `<button class="btn ghost" type="button" id="bkAgain">+1 same</button>` : ''}<button class="btn ghost" type="button" id="bkDone">${added.length ? '✓ Done' : 'Cancel'}</button></div>`);
+    <div style="display:flex;gap:8px;margin-top:12px"><button class="btn" type="button" id="bkAdd" style="flex:1">Add · ${money(price())}</button><button class="btn ghost" type="button" id="bkDone">${added.length ? '✓ Done' : 'Cancel'}</button></div>`);
   draw();
   $('#mbox').onclick = e => {
     const f = e.target.closest('[data-bf]'), t = e.target.closest('[data-bt]');
@@ -185,7 +185,6 @@ function builderPicker(bi) {
       last = line(); addLine({ ...last }); added.push(last);
       fl = null; fee = 0; tops = new Set(); draw(); toast(`Added: ${en(base.name)}${last.detail ? ' · ' + last.detail : ''}`);
     }
-    else if (e.target.id === 'bkAgain' && last) { addLine({ ...last }); added.push(last); draw(); toast(`Added again: ${last.detail || last.name}`); }
     else if (e.target.id === 'bkDone') { closeModal(); $('#mbox').onclick = null; }
   };
 }
