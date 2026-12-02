@@ -90,3 +90,16 @@ Reports show ingredient cost and gross profit (sales without a recipe count as $
 - **Reports → Profit & loss**: sales − ingredient cost = gross profit − expenses = **net profit**.
 - **Sold out**: at the counter ☰ → *Mark items sold out*, tap items to switch them off/on. The app shows "Sold out" and the database refuses app orders for them. Optional (Settings → Counter): mark items sold out automatically when a recipe ingredient reaches 0.
 - Cashiers can log **waste** from the counter (☰ → *Log waste*).
+
+## Tests — run after every change
+
+- **Money & stock rules (real database, nothing saved):** paste `tests/db/money_rules.sql` into the Supabase SQL editor and run it. Expected result: `CRUNCHI TESTS PASSED (30 checks, rolled back)`. Any other message names the rule that broke. It covers counter sales, LBP change, points, discount limits, duplicates, offline resend, cancellations, stock and rewards, paid-outs, waste, online orders completed at the counter, the cash-up maths, sold-out, and that customers can't reach staff functions or private data.
+- **Screens (demo mode, nothing leaves the browser):** `pip install playwright && playwright install chromium`, then `python3 tests/ui/test_demo.py` → `6/6 passed`. Covers a counter sale with member points and change, underpaid cash, an internet cut and sync, an online order arriving (banner, ticket, completion, points), the cash-up with Z report, and every admin tab loading.
+
+## Error monitoring
+
+Unexpected errors on customers' phones, the counter and admin are reported automatically (no personal data, max 5 per page visit, duplicates merged). See **Admin → Settings → App errors**.
+
+## Customer order updates
+
+Customers get a 🔔 notification (and a phone alert if they turned them on) when their order is being prepared, ready / on its way, or cancelled. Admin's Orders tab and the counter use the same server rule (`pos_order_action`) for status, points, referral bonus and stock.

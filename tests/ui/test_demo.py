@@ -1,0 +1,121 @@
+"""Crunchi screen tests — run the real pages in demo mode (no database, nothing leaves the browser).
+
+Usage:  pip install playwright && playwright install chromium
+        python3 tests/ui/test_demo.py            (starts its own local server on a free port)
+Each test prints PASS/FAIL; the exit code is the number of failures.
+"""
+import contextlib, functools, http.server, os, socketserver, sys, threading, time
+from playwright.sync_api import sync_playwright
+
+ROOT = os.path.join(os.path.dirname(__file__), '..', '..', 'public')
+B = None  # set once the local server has a free port
+SEED = """()=>{const s=JSON.parse(localStorage.getItem('crunchiDemoDB5')); s.cols.customers['memb1']={name:'Rami',memberId:'CR-00042',phone:'+96171555666',points:100};
+  s.cols.settings.site.pointsPerDollar=1; s.cols.settings.site.pos={lbpRate:89500,roundLbp:5000,maxDiscountPct:20};
+  s.cols.ingredients={'ing1':{name:'Milk',unit:'ml',stock:1000,cost:0.001,active:true}}; localStorage.setItem('crunchiDemoDB5',JSON.stringify(s));}"""
+DB = "JSON.parse(localStorage.getItem('crunchiDemoDB5')).cols"
+
+
+def serve():
+    class Quiet(http.server.SimpleHTTPRequestHandler):
+        def log_message(self, *a): pass
+    handler = functools.partial(Quiet, directory=ROOT)
+    global B
+    httpd = socketserver.ThreadingTCPServer(('127.0.0.1', 0), handler)
+    B = f'http://127.0.0.1:{httpd.server_address[1]}/'
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    return httpd
+
+
+def owner_with_shift(ctx):
+    pg = ctx.new_page(); pg.errors = []; pg.on('pageerror', lambda e: pg.errors.append(str(e))); pg.on('dialog', lambda d: d.accept('Wrong item'))
+    pg.goto(B + '?demo'); pg.wait_for_timeout(1000)
+    pg.click('#acctBtn'); pg.click('[data-auth="register"] >> nth=0')
+    pg.fill('#rName', 'Jad'); pg.fill('#rPhone', '70628318'); pg.fill('#rPw', 'secret123'); pg.check('#rTerms'); pg.click('#fReg button[type=submit]'); pg.wait_for_timeout(1200)
+    pg.evaluate(SEED)
+    pg.goto(B + 'pos.html?demo'); pg.wait_for_timeout(1200); pg.fill('#oUsd', '20'); pg.fill('#oLbp', '500000'); pg.click('#openBtn'); pg.wait_for_timeout(800)
+    return pg
+
+
+def add_item(pg, n=1):
+    pg.locator('#grid .it').nth(n).click(); pg.wait_for_timeout(150)
+    if pg.is_visible('#modal.on'): pg.click('#pkAdd')
+
+
+def t_counter_sale_points_and_change(pg):
+    add_item(pg)
+    pg.fill('#mq', '42'); pg.press('#mq', 'Enter'); pg.wait_for_timeout(400)
+    assert 'Rami' in pg.inner_text('#memberBox'), 'member found by short id'
+    pg.click('#payCash'); pg.fill('#cLbp', '1000000'); pg.dispatch_event('#cLbp', 'input')
+    assert 'Change' in pg.inner_text('#chg'), 'change shown'
+    pg.click('#cOk'); pg.wait_for_timeout(600)
+    pts = pg.evaluate(DB)['customers']['memb1']['points']
+    assert pts == 107, f'points after $7.50 sale: {pts}'
+    pg.click('#mbox [data-close]')
+
+
+def t_underpaid_blocked(pg):
+    add_item(pg); pg.click('#payCash'); pg.fill('#cUsd', '1'); pg.dispatch_event('#cUsd', 'input')
+    assert pg.is_disabled('#cOk'), 'complete disabled when underpaid'
+    pg.click('#mbox [data-close]'); pg.click('#clearBtn')
+
+
+def t_offline_then_sync(pg):
+    pg.evaluate('window.__crunchiOffline=true')
+    add_item(pg); pg.click('#payCard'); pg.click('#pOk'); pg.wait_for_timeout(500); pg.click('#mbox [data-close]')
+    pg.click('#moreBtn'); pg.click('#pPaid'); pg.fill('#poAmt', '100000'); pg.fill('#poNote', 'Ice'); pg.click('#poOk'); pg.wait_for_timeout(300)
+    assert 'waiting' in pg.inner_text('#net'), 'queued while offline'
+    pg.evaluate("window.__crunchiOffline=false; window.dispatchEvent(new Event('online'))"); pg.wait_for_timeout(1500)
+    assert pg.inner_text('#net').strip() == '● Online', 'queue synced'
+
+
+def t_online_order_flow(ctx, pg):
+    cust = ctx.new_page(); cust.goto(B + '?demo'); cust.wait_for_timeout(800)
+    cust.evaluate("""()=>{const s=JSON.parse(localStorage.getItem('crunchiDemoDB5')); s.cols.orders['webord12345']={uid:'memb1',name:'Rami',memberId:'CR-00042',mode:'Pickup',status:'new',payment:'cash',paid:false,subtotal:14,total:14,
+      items:[{name:'Sushi Crepe',price:7,q:2}],createdAt:{_ts:Date.now()}}; localStorage.setItem('crunchiDemoDB5',JSON.stringify(s));}""")
+    pg.wait_for_timeout(1500)
+    assert pg.is_visible('#orderAlert'), 'new-order banner'
+    pg.click('#orderAlert'); pg.click('[data-oa="preparing"]'); pg.wait_for_timeout(500)
+    assert 'ONLINE ORDER' in pg.evaluate('window.__prints.join("")'), 'ticket printed on accept'
+    before = pg.evaluate(DB)['customers']['memb1']['points']
+    pg.click('[data-oa="complete"]'); pg.click('#ocCash'); pg.fill('#cUsd', '20'); pg.dispatch_event('#cUsd', 'input'); pg.click('#cOk'); pg.wait_for_timeout(800)
+    assert pg.evaluate(DB)['customers']['memb1']['points'] == before + 14, 'online order points'
+    cust.close()
+
+
+def t_cash_up(pg):
+    pg.click('#shiftBtn'); pg.wait_for_timeout(600)
+    txt = pg.inner_text('#mbox')
+    assert 'incl. online orders' in txt and 'Paid out of drawer' in txt, 'shift summary includes online + paid-out'
+    pg.fill('#kUsd', '0'); pg.fill('#kLbp', '0'); pg.click('#kClose'); pg.wait_for_timeout(800)
+    assert pg.is_visible('#sOpen'), 'shift closed'
+    assert 'Z REPORT' in pg.evaluate('window.__prints[window.__prints.length-1]'), 'Z report printed'
+
+
+def t_admin_screens(ctx):
+    pg = ctx.new_page(); pg.errors = []; pg.on('pageerror', lambda e: pg.errors.append(str(e)))
+    for tab in ['dash', 'reports', 'orders', 'stock', 'expenses', 'settings']:
+        pg.goto(B + f'admin.html?demo#{tab}'); pg.wait_for_timeout(1300)
+        assert 'Loading' not in pg.inner_text('#view')[:200] or tab == 'settings', f'{tab} rendered'
+    assert not pg.errors, f'admin errors: {pg.errors}'
+
+
+def main():
+    httpd = serve(); fails = 0
+    with sync_playwright() as p:
+        b = p.chromium.launch(channel=os.environ.get('CHROME_CHANNEL') or None)
+        ctx = b.new_context(viewport={'width': 1024, 'height': 760})
+        ctx.add_init_script("window.__prints=[]; window.print=()=>{ window.__prints.push(document.getElementById('receipt').innerText); };")
+        pg = owner_with_shift(ctx)
+        tests = [('counter sale, points, change', lambda: t_counter_sale_points_and_change(pg)), ('underpaid cash blocked', lambda: t_underpaid_blocked(pg)),
+                 ('offline then sync', lambda: t_offline_then_sync(pg)), ('online order flow', lambda: t_online_order_flow(ctx, pg)),
+                 ('cash-up + Z report', lambda: t_cash_up(pg)), ('admin screens load', lambda: t_admin_screens(ctx))]
+        for name, fn in tests:
+            try: fn(); print('PASS', name)
+            except Exception as e: fails += 1; print('FAIL', name, '-', e)
+        if pg.errors: fails += 1; print('FAIL page errors on counter:', pg.errors)
+        b.close()
+    httpd.shutdown(); print(f'\n{len(tests) - min(fails, len(tests))}/{len(tests)} passed'); sys.exit(fails)
+
+
+if __name__ == '__main__':
+    main()

@@ -1,4 +1,6 @@
 import { pushState, turnOnPush, turnOffPush, resyncPush } from './push.js';
+import { startMonitor } from './monitor.js';
+startMonitor('app');
 import { auth, db, fs, onAuthStateChanged, signOut, register, login, changePassword, uploadPhoto, emailVerify, resetPassword, savePushSub, removePushSub, rpc, $, money, esc, toast, errMsg, todayMMDD, offerLive, applyColors, shortId, openState, fmtTime } from './fb.js';
 import { t, tx, en, L, lang, setLang, applyLang } from './i18n.js';
 const { doc, collection, onSnapshot, query, where, orderBy, limit, addDoc, setDoc, updateDoc, serverTimestamp, increment, arrayUnion, arrayRemove } = fs;
@@ -304,7 +306,7 @@ const NSEEN = 'crunchiNotifSeen';
 try { if (!localStorage.getItem(NSEEN)) localStorage.setItem(NSEEN, String(Date.now())); } catch (e) {} // first visit: older history counts as read
 const nTs = n => (n.createdAt && n.createdAt.toDate ? n.createdAt.toDate().getTime() : 0);
 const seenAt = () => { try { return Number(localStorage.getItem(NSEEN)) || 0; } catch (e) { return 0; } };
-const N_ICON = { item: '🆕', offer: '🏷️', post: '💬', approved: '✅', points: '⭐', order: '🛎', stock: '📦' };
+const N_ICON = { item: '🆕', offer: '🏷️', post: '💬', approved: '✅', points: '⭐', order: '🛎', stock: '📦', orderStatus: '🧾' };
 function watchNotifs() {
   if (notifUnsub) notifUnsub(); notifFirst = true;
   notifUnsub = onSnapshot(query(collection(db, 'notifications'), where('uid', 'in', user ? ['all', user.uid] : ['all']), orderBy('createdAt', 'desc'), limit(30)), s => {

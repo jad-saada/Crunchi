@@ -161,22 +161,26 @@ const shiftSummary = id => {
   const byMethod = {}; ok.forEach(o => { const k = o.payment.method; byMethod[k] = byMethod[k] || { total: 0, count: 0 }; byMethod[k].total = r2(byMethod[k].total + o.total); byMethod[k].count++; });
   const cin = { usd: sum(ok, o => num(o.payment.cashIn, 'usd')), lbp: sum(ok, o => num(o.payment.cashIn, 'lbp')) }, cout = { usd: sum(ok, o => num(o.payment.changeOut, 'usd')), lbp: sum(ok, o => num(o.payment.changeOut, 'lbp')) };
   const po = Object.values(col('expenses')).filter(e => e.shiftId === id && e.paidFrom === 'drawer'); const pu = { usd: sum(po, e => e.currency === 'USD' ? e.amount : 0), lbp: sum(po, e => e.currency === 'LBP' ? e.amount : 0), count: po.length };
-  return { paidOut: pu, sales: ok.length, gross: r2(sum(ok, o => o.subtotal)), discounts: r2(sum(ok, o => (o.discount || {}).amount || 0)), net: r2(sum(ok, o => o.total)), byMethod, cashIn: cin, changeOut: cout,
+  const onl = ok.filter(o => o.source !== 'pos');
+  return { paidOut: pu, online: { count: onl.length, total: r2(sum(onl, o => o.total)) }, sales: ok.length, gross: r2(sum(ok, o => o.subtotal ?? o.total)), discounts: r2(sum(ok, o => (o.discount || {}).amount || 0)), net: r2(sum(ok, o => o.total)), byMethod, cashIn: cin, changeOut: cout,
     voids: bad.length, voidTotal: r2(sum(bad, o => o.total)), expected: { usd: r2(num(sh.opening, 'usd') + cin.usd - cout.usd - pu.usd), lbp: num(sh.opening, 'lbp') + cin.lbp - cout.lbp - pu.lbp } };
 };
 const usage = lines => { const R = (col('recipes').all || {}), u = {}; const add = (rec, q) => (Array.isArray(rec) ? rec : []).forEach(e => { if (e.ing && Number(e.qty)) u[e.ing] = (u[e.ing] || 0) + Number(e.qty) * q; });
   (lines || []).forEach(l => { const f = l.ref, q = l.q || 1; if (!f) return; const it = ((R.items || {})[f.id]) || {}, b = R.builder || {};
     if (f.k === 'i') { add(it.base, q); if (f.size) add((it.sizes || {})[f.size], q); if (f.flavor) add((it.flavors || {})[f.flavor], q); }
     if (f.k === 'b') { add((b.bases || {})[f.base], q); if (f.flavor) add((b.flavors || {})[f.flavor], q); (f.tops || []).forEach(t => add((b.toppings || {})[t], q)); }
-    if (f.k === 'o') add((R.offers || {})[f.id], q); }); return u; };
+    if (f.k === 'o') add((R.offers || {})[f.id], q);
+    if (f.k === 'r') add((R.rewards || {})[f.label], q); }); return u; };
 const move = (ing, delta, type, ref, note, unitCost) => { const i = col('ingredients')[ing]; if (!i) return 0; const before = Number(i.stock) || 0; i.stock = Math.round((before + delta) * 1000) / 1000;
   const c = unitCost ?? (Number(i.cost) || 0); col('stock_moves')[newId()] = { ing, ingName: i.name, unit: i.unit, delta, after: i.stock, unitCost: c, type, ref: ref || '', note: note || '', by: staffName((curUser() || {}).uid), at: { _ts: Date.now() } };
   return Math.abs(delta) * c; };
 const applyStock = (id, o) => { let cogs = 0; for (const [ing, q] of Object.entries(usage(o.items))) cogs += move(ing, -q, 'sale', id, o.receiptNo || 'Order'); o.stockApplied = true; o.cogs = Math.round(cogs * 100) / 100; };
 const returnStock = (id, o) => { const sums = {}; Object.values(col('stock_moves')).filter(m => m.ref === id).forEach(m => { sums[m.ing] = (sums[m.ing] || 0) + m.delta; }); for (const [ing, d] of Object.entries(sums)) if (d) move(ing, -d, 'return', id, 'Cancelled ' + (o.receiptNo || '')); o.stockApplied = false; o.cogs = 0; };
 const POS = {
-  pos_paid_out({ p_amount, p_currency, p_category, p_note }) { const u = curUser(); const o = openShiftOf(u.uid); if (!o) throw new Error('Open a shift first.'); if (!(p_amount > 0)) throw new Error('Enter the amount paid out.'); if (!String(p_note || '').trim()) throw new Error('Write what the money was for.');
-    const rate = ((col('settings').site || {}).pos || {}).lbpRate || 89500; const id = newId();
+  async pos_member_list() { const u = curUser(); if (!u || !isStaffU(u.uid)) return []; const sha = async t => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t)))].map(x => x.toString(16).padStart(2, '0')).join('');
+    return Promise.all(Object.entries(col('customers')).filter(([, c]) => c.memberId).map(async ([uid, c]) => ({ uid, memberId: c.memberId, name: c.name, points: c.points || 0, ph: await sha(c.phone || '') }))); },
+  pos_paid_out({ p_amount, p_currency, p_category, p_note, p_client_id }) { if (p_client_id && col('expenses')[p_client_id]) return { id: p_client_id, duplicate: true }; const u = curUser(); const o = openShiftOf(u.uid); if (!o) throw new Error('Open a shift first.'); if (!(p_amount > 0)) throw new Error('Enter the amount paid out.'); if (!String(p_note || '').trim()) throw new Error('Write what the money was for.');
+    const rate = ((col('settings').site || {}).pos || {}).lbpRate || 89500; const id = p_client_id || newId();
     col('expenses')[id] = { date: new Date().toISOString().slice(0, 10), category: p_category || 'Other', amount: p_amount, currency: p_currency, rate, amountUsd: r2(p_currency === 'USD' ? p_amount : p_amount / rate), note: p_note, paidFrom: 'drawer', shiftId: o[0], staffId: u.uid, by: staffName(u.uid), at: { _ts: Date.now() } }; commit(); return { id }; },
   pos_order_action({ p_id, p_action, p_settle }) {
     const u = curUser(); if (!u || !isStaffU(u.uid)) throw new Error('Not allowed.'); const o = col('orders')[p_id]; if (!o || o.source === 'pos') throw new Error('Order not found.');
@@ -194,7 +198,7 @@ const POS = {
   pos_set_sold_out({ p_item, p_sold }) { const it = col('items')[p_item]; if (!it) throw new Error('Item not found.'); it.soldOut = !!p_sold; commit(); return { ok: true }; },
   stock_receive({ p_ing, p_qty, p_total_cost, p_note }) { const i = col('ingredients')[p_ing]; if (!i) throw new Error('Ingredient not found.'); if (!(p_qty > 0)) throw new Error('Enter the quantity received.'); if (!(p_total_cost >= 0)) throw new Error('Enter what you paid (0 if free).');
     const have = Math.max(Number(i.stock) || 0, 0); i.cost = (have * (Number(i.cost) || 0) + p_total_cost) / (have + p_qty); i.lastPrice = p_total_cost / p_qty; move(p_ing, p_qty, 'purchase', '', p_note, p_total_cost / p_qty); commit(); return i; },
-  stock_adjust({ p_ing, p_delta, p_type, p_note }) { if (!p_delta) throw new Error('Enter a quantity.'); if (!String(p_note || '').trim()) throw new Error('Please write a reason.'); move(p_ing, p_delta, p_type, '', p_note); commit(); return { stock: col('ingredients')[p_ing].stock }; },
+  stock_adjust({ p_ing, p_delta, p_type, p_note, p_client_id }) { if (p_client_id && Object.values(col('stock_moves')).some(m => m.ref === 'c:' + p_client_id)) return { duplicate: true }; if (!p_delta) throw new Error('Enter a quantity.'); if (!String(p_note || '').trim()) throw new Error('Please write a reason.'); move(p_ing, p_delta, p_type, p_client_id ? 'c:' + p_client_id : '', p_note); commit(); return { stock: col('ingredients')[p_ing].stock }; },
   stock_count({ p_counts, p_note }) { let n = 0, v = 0; (p_counts || []).forEach(c => { const i = col('ingredients')[c.ing]; if (!i || !(c.qty >= 0)) return; const d = c.qty - (Number(i.stock) || 0); if (d) { v += d * (Number(i.cost) || 0); move(c.ing, d, 'count', '', p_note || 'Stock count'); n++; } }); commit(); return { changed: n, valueDiff: Math.round(v * 100) / 100 }; },
   stock_list_for_staff() { return Object.entries(col('ingredients')).filter(([, i]) => i.active !== false).map(([id, i]) => ({ id, name: i.name, unit: i.unit })); },
   pos_me() { const u = curUser(); if (!u || !isStaffU(u.uid)) return { staff: false }; const o = openShiftOf(u.uid); return { staff: true, admin: isAdminU(u.uid), uid: u.uid, name: staffName(u.uid), shift: o ? { id: o[0], ...o[1] } : null }; },
@@ -242,7 +246,7 @@ const POS = {
 export async function rpc(name, args = {}) {
   if (window.__crunchiOffline && name !== 'pos_me') { const e = new Error('No connection'); e.offline = true; throw e; } // ?offline simulates a cut
   if (!POS[name]) throw new Error('Unknown function ' + name);
-  return JSON.parse(JSON.stringify(POS[name](args) ?? null));
+  return JSON.parse(JSON.stringify((await POS[name](args)) ?? null));
 }
 export async function savePushSub() { throw new Error('Phone notifications work in the live app, not in the demo.'); }
 export async function removePushSub() {}

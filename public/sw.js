@@ -1,14 +1,14 @@
 // Offline shell for the Crunchi app. Only caches this site's own files;
 // menu, orders and login always come live from Firebase.
-const CACHE = 'crunchi-v21';
-const FILES = ['./', './index.html', './css/style.css', './js/app.js', './js/fb.js', './js/config.js', './js/backend.js', './js/util.js', './js/i18n.js', './js/demo.js', './js/defaults.js', './js/live.js', './js/push.js', './pos.html', './js/pos.js', './pos.webmanifest', './admin.html', './js/admin.js', './manifest.webmanifest', './icons/icon-192.png', './icons/icon-512.png'];
+const CACHE = 'crunchi-v22';
+const FILES = ['./', './index.html', './css/style.css', './js/app.js', './js/fb.js', './js/config.js', './js/backend.js', './js/util.js', './js/i18n.js', './js/demo.js', './js/defaults.js', './js/live.js', './js/push.js', './js/monitor.js', './pos.html', './js/pos.js', './pos.webmanifest', './admin.html', './js/admin.js', './manifest.webmanifest', './icons/icon-192.png', './icons/icon-512.png'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES))); self.skipWaiting(); });
 self.addEventListener('activate', e => { e.waitUntil(caches.keys().then(k => Promise.all(k.filter(x => x !== CACHE).map(x => caches.delete(x))))); self.clients.claim(); });
 self.addEventListener('push', e => {
   let n = {}; try { n = e.data ? e.data.json() : {}; } catch (err) { n = { title: e.data && e.data.text() }; }
   const ar = (self.navigator.language || '').startsWith('ar');
   e.waitUntil(self.registration.showNotification((ar && n.titleAr) || n.title || 'Crunchi', {
-    body: (ar && n.bodyAr) || n.body || '', icon: 'icons/icon-192.png', badge: 'icons/icon-192.png', tag: n.tag === 'order' ? undefined : n.tag,
+    body: (ar && n.bodyAr) || n.body || '', icon: 'icons/icon-192.png', badge: 'icons/icon-192.png', tag: (n.tag === 'order' || n.tag === 'orderStatus') ? undefined : n.tag,
     data: { link: n.link || './' }, renotify: n.tag === 'order'
   }));
 });

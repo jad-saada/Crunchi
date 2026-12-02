@@ -1,4 +1,6 @@
 import { pushState, turnOnPush, turnOffPush } from './push.js';
+import { startMonitor } from './monitor.js';
+startMonitor('admin');
 import { savePushSub, removePushSub } from './fb.js';
 import { rpc } from './fb.js';
 import { auth, db, fs, onAuthStateChanged, signOut, $, money, esc, toast, errMsg, login, adminSetPassword, isAdmin, shortId, ago, stars, normPhone, uploadPhoto, parseLines, toLines, parseSizes, toSizes, parseList, DEFAULT_SITE, DEFAULT_BUILDER, DEFAULT_ITEMS, DEFAULT_OFFERS, applyColors, STATUS, todayMMDD } from './fb.js';
@@ -169,7 +171,7 @@ const recCost = rec => (rec || []).reduce((t, e) => t + ingCost(e.ing) * (Number
 async function loadStock() {
   const [a, r] = await Promise.all([getDocs(collection(db, 'ingredients')), getDoc(doc(db, 'recipes', 'all'))]);
   ings = a.docs.map(d => ({ id: d.id, ...d.data() })).filter(i => i.active !== false).sort((x, y) => String(x.name).localeCompare(y.name));
-  recipes = r.exists() ? r.data() : {}; recipes.items ||= {}; recipes.builder ||= {}; recipes.offers ||= {};
+  recipes = r.exists() ? r.data() : {}; recipes.items ||= {}; recipes.builder ||= {}; recipes.offers ||= {}; recipes.rewards ||= {};
   ['bases', 'flavors', 'toppings'].forEach(k => { recipes.builder[k] ||= {}; });
 }
 async function stock() {
@@ -296,6 +298,7 @@ function renderRecipes(head) {
       <details class="card" style="margin-bottom:10px"><summary style="cursor:pointer;font-weight:700;min-height:40px;display:flex;align-items:center">Bases</summary>${B.bases.map(b => editor(`builder|bases|${enN(b.name)}`, enN(b.name), b.price)).join('')}</details>
       <details class="card" style="margin-bottom:10px"><summary style="cursor:pointer;font-weight:700;min-height:40px;display:flex;align-items:center">Flavors</summary>${(B.tiers || []).flatMap(t => t.flavors.map(f => editor(`builder|flavors|${enN(f)}`, `${enN(f)} (${enN(t.name)})`, Number(t.fee) || null))).join('')}</details>
       <details class="card" style="margin-bottom:10px"><summary style="cursor:pointer;font-weight:700;min-height:40px;display:flex;align-items:center">Toppings</summary>${(B.toppings || []).map(t => editor(`builder|toppings|${enN(t.name)}`, enN(t.name), t.price)).join('')}</details>` : ''}
+    ${(site.rewards || []).length ? `<h3>Rewards (free items given for points)</h3><details class="card" style="margin-bottom:10px"><summary style="cursor:pointer;font-weight:700;min-height:40px;display:flex;align-items:center">Rewards</summary>${site.rewards.map(r => editor(`rewards|${enN(r.label)}`, enN(r.label) + ` (${r.points} pts)`)).join('')}</details>` : ''}
     ${offers.length ? `<h3>Offers</h3><details class="card" style="margin-bottom:10px"><summary style="cursor:pointer;font-weight:700;min-height:40px;display:flex;align-items:center">Offers</summary>${offers.map(o => editor(`offers|${o.id}`, enN(o.title), o.price)).join('')}</details>` : ''}
     <button class="btn" type="button" id="recSave2" style="margin:10px 0 24px">Save recipes</button>`);
   const refreshAll = () => { document.querySelectorAll('[data-cost]').forEach(el => costLabel(el.dataset.cost));
@@ -316,7 +319,7 @@ function renderRecipes(head) {
     if (e.target.id === 'recSave' || e.target.id === 'recSave2') {
       document.querySelectorAll('[data-ed]').forEach(x => rSet(x.dataset.ed, rows(x)));
       const clean = prune(recipes);
-      try { await setDoc(doc(db, 'recipes', 'all'), { items: clean.items || {}, builder: clean.builder || {}, offers: clean.offers || {} }); toast('Recipes saved'); } catch (err) { toast(errMsg(err)); }
+      try { await setDoc(doc(db, 'recipes', 'all'), { items: clean.items || {}, builder: clean.builder || {}, offers: clean.offers || {}, rewards: clean.rewards || {} }); toast('Recipes saved'); } catch (err) { toast(errMsg(err)); }
     }
   };
   refreshAll();
@@ -435,31 +438,13 @@ function renderOrders() {
   adminPushBox();
 }
 $('#view').addEventListener('click', async e => {
-  const st = e.target.closest('[data-st]'); const dn = e.target.closest('[data-done]');
-  const pd = e.target.closest('[data-paid]'); if (pd) { await updateDoc(doc(db, 'orders', pd.dataset.paid), { paid: !!pd.dataset.v }); return; }
-  if (st) { if (st.dataset.st === 'cancelled' && !confirmTwice(st)) return; await updateDoc(doc(db, 'orders', st.dataset.id), { status: st.dataset.st }); toast(STATUS[st.dataset.st]); }
-  if (dn) {
-    try {
-      const o0 = (await getDoc(doc(db, 'orders', dn.dataset.done))).data();
-      const c0 = (await getDoc(doc(db, 'customers', o0.uid))).data() || {};
-      const rf = site.referral || {};
-      let refUid = null;
-      if (rf.enabled && c0.referredBy && !c0.referralDone) { const r = (await getDocs(query(collection(db, 'customers'), where('memberId', '==', c0.referredBy)))).docs[0]; if (r && r.id !== o0.uid) refUid = r.id; }
-      const res = await runTransaction(db, async t => {
-        const oRef = doc(db, 'orders', dn.dataset.done); const o = (await t.get(oRef)).data();
-        const cRef = doc(db, 'customers', o.uid); const c = (await t.get(cRef)).data() || {};
-        if (o.pointsAwarded) { t.update(oRef, { status: 'completed' }); return { p: 0, ref: false }; }
-        const p = Math.floor((o.subtotal ?? o.total ?? 0) * (Number(site.pointsPerDollar) || 0));
-        t.update(oRef, { status: 'completed', pointsAwarded: true, pointsGiven: p });
-        const ref = !!(refUid && !c.referralDone);
-        const cu = { points: increment(p + (ref ? Number(rf.newPoints) || 0 : 0)), phoneVerified: true }; if (ref) cu.referralDone = true;
-        t.update(cRef, cu);
-        if (ref) t.update(doc(db, 'customers', refUid), { points: increment(Number(rf.referrerPoints) || 0) });
-        return { p, ref };
-      });
-      toast(`Completed · +${res.p} points${res.ref ? ' · referral bonus given to both' : ''}`);
-    } catch (err) { toast(errMsg(err)); }
-  }
+  // Same server rule as the counter (pos_order_action): status, points once, referral bonus, stock.
+  const st = e.target.closest('[data-st]'), dn = e.target.closest('[data-done]'), pd = e.target.closest('[data-paid]');
+  try {
+    if (pd) { await rpc('pos_order_action', { p_id: pd.dataset.paid, p_action: pd.dataset.v ? 'paid' : 'unpaid' }); return; }
+    if (st) { if (st.dataset.st === 'cancelled' && !confirmTwice(st)) return; await rpc('pos_order_action', { p_id: st.dataset.id, p_action: st.dataset.st }); toast(STATUS[st.dataset.st]); }
+    if (dn) { dn.disabled = true; const r = await rpc('pos_order_action', { p_id: dn.dataset.done, p_action: 'completed' }); toast(r.already ? 'Already completed' : `Completed · +${r.points} points${r.referral ? ' · referral bonus given to both' : ''}`); }
+  } catch (err) { if (dn) dn.disabled = false; toast(errMsg(err)); }
 });
 function confirmTwice(btn) { if (btn.dataset.sure) return true; btn.dataset.sure = '1'; const t = btn.textContent; btn.textContent = 'Tap again to confirm'; setTimeout(() => { delete btn.dataset.sure; btn.textContent = t; }, 3000); return false; }
 
@@ -640,6 +625,7 @@ function settings() {
     <div class="acts"><input id="aPhone" type="tel" placeholder="Their phone number" style="flex:1"><button class="btn small" id="aAdd" type="button">Add admin</button></div>`)}
   ${box('Staff (cashiers)', `<p class="note">Cashiers can sell at the counter, give discounts up to your limit, and cancel sales in their own open shift. They can't open this admin panel. They must register in the app first.</p><div id="staffList"></div>
     <div class="acts"><input id="stPhone" type="tel" placeholder="Their phone number" style="flex:1"><input id="stName" placeholder="Name on receipts" style="flex:1"><button class="btn small" id="stAdd" type="button">Add cashier</button></div>`)}
+  ${box('App errors', `<p class="note">Problems that happened on customers' phones, the counter or this admin in the last 7 days. If something keeps repeating, send me a screenshot of it.</p><div id="errList"><div class="empty">Loading…</div></div>`)}
   ${box('Starter content', `<p class="note">Fills an empty app with the Crunchi menu (English + Arabic), builder and combos. Existing items stay.</p><button class="btn ghost small" id="seed" type="button">Load default menu</button>`)}
   </div>`);
   $('#sSave').onclick = async () => {
@@ -666,6 +652,15 @@ function settings() {
     $('#staffList').innerHTML = list.length ? list.map(a => `<div class="line"><div class="t"><b>${esc(a.name || '')}</b><small>${esc(a.phone || '')} · ${a.active === false ? 'disabled' : 'active'}</small></div><button class="btn ghost small" type="button" data-staff="${esc(a.uid)}" data-on="${a.active === false ? 1 : 0}">${a.active === false ? 'Enable' : 'Disable'}</button></div>`).join('') : '<p class="note">No cashiers yet.</p>';
   };
   loadStaff();
+  const loadErrs = async () => {
+    try {
+      const l = (await getDocs(query(collection(db, 'client_errors'), where('at', '>=', Timestamp.fromDate(new Date(Date.now() - 7 * 864e5)))))).docs.map(d => ({ id: d.id, ...d.data() })).sort((a, b) => ms(b.last || b.at) - ms(a.last || a.at));
+      $('#errList').innerHTML = l.length ? l.slice(0, 50).map(e => `<details class="line" style="display:block"><summary style="cursor:pointer"><b>${esc(e.page)}</b> · ${esc(e.message)} <span class="pill">${e.count || 1}×</span><br><small class="note">last ${new Date(ms(e.last || e.at)).toLocaleString()}${e.user ? ' · ' + esc(e.user) : ''} · ${esc(e.version || '')}</small></summary><pre style="white-space:pre-wrap;font-size:12px;opacity:.8">${esc(e.source)}\n${esc(e.stack)}\n${esc(e.ua)}</pre></details>`).join('') + `<button class="btn ghost small" type="button" id="errClear" style="margin-top:8px">Clear all</button>`
+        : '<p class="note">✓ No errors in the last 7 days.</p>';
+      if ($('#errClear')) $('#errClear').onclick = async ev => { if (!confirmTwice(ev.target)) return; await Promise.all(l.map(e => deleteDoc(doc(db, 'client_errors', e.id)))); loadErrs(); };
+    } catch (err) { $('#errList').innerHTML = `<p class="note">${esc(errMsg(err))}</p>`; }
+  };
+  loadErrs();
   $('#staffList').onclick = async e => { const b = e.target.closest('[data-staff]'); if (!b) return; await updateDoc(doc(db, 'staff', b.dataset.staff), { active: b.dataset.on === '1' }); loadStaff(); };
   $('#stAdd').onclick = async () => {
     try { const p = normPhone(val('stPhone')); const c = (await getDocs(query(collection(db, 'customers'), where('phone', '==', p)))).docs[0];

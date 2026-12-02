@@ -1,5 +1,7 @@
 // Crunchi counter (POS). Money rules are enforced by the database (pos_* functions); this screen only collects input.
 import { pushState, turnOnPush, turnOffPush } from './push.js';
+import { startMonitor } from './monitor.js';
+startMonitor('counter');
 import { DEMO, db, fs, onAuthStateChanged, signOut, login, rpc, savePushSub, removePushSub, $, money, esc, toast, errMsg, DEFAULT_SITE, DEFAULT_BUILDER, DEFAULT_ITEMS, DEFAULT_OFFERS, offerLive } from './fb.js';
 const { doc, collection, query, where, getDoc, getDocs, onSnapshot } = fs;
 
@@ -7,7 +9,7 @@ const { doc, collection, query, where, getDoc, getDocs, onSnapshot } = fs;
 const en = s => String(s || '').split(' / ')[0].trim();
 const ar = s => { const p = String(s || '').split(' / '); return (p[1] || p[0]).trim(); };
 const LS = { get: (k, d) => { try { const v = JSON.parse(localStorage.getItem(k)); return v ?? d; } catch (e) { return d; } }, set: (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} } };
-const K = { menu: 'crunchiPosMenu', queue: 'crunchiPosQueue', failed: 'crunchiPosFailed', me: 'crunchiPosMe', prefs: 'crunchiPosPrefs' };
+const K = { members: 'crunchiPosMembers', ings: 'crunchiPosIngs', menu: 'crunchiPosMenu', queue: 'crunchiPosQueue', failed: 'crunchiPosFailed', me: 'crunchiPosMe', prefs: 'crunchiPosPrefs' };
 const r2 = n => Math.round(n * 100) / 100;
 const uuid = () => (crypto.randomUUID ? crypto.randomUUID() : 'x' + Date.now().toString(36) + Math.random().toString(36).slice(2)).toLowerCase();
 const show = id => ['sLoad', 'sLogin', 'sNoStaff', 'sOpen', 'sReg'].forEach(s => { $('#' + s).hidden = s !== id; });
@@ -38,7 +40,7 @@ function renderNet() {
   $('#net').textContent = !online ? `● Offline${n ? ' · ' + n + ' waiting' : ''}` : n ? `⟳ Syncing ${n}` : '● Online';
   if (failed.length) $('#net').textContent += ` · ⚠ ${failed.length}`;
 }
-function markOnline(v) { if (online !== v) { online = v; renderNet(); if (v) { flush(); loadMenu(); } } }
+function markOnline(v) { if (online !== v) { online = v; renderNet(); if (v) { flush(); loadMenu(); refreshMembers(); } } }
 window.addEventListener('online', () => markOnline(true));
 window.addEventListener('offline', () => markOnline(false));
 let flushing = false;
@@ -46,7 +48,7 @@ async function flush() {
   if (flushing || !queue.length) return; flushing = true;
   try {
     while (queue.length) {
-      try { await rpc('pos_sale', { p: queue[0] }); queue.shift(); LS.set(K.queue, queue); markOnline(true); }
+      try { const q = queue[0]; if (q.kind === 'paidout') await rpc('pos_paid_out', q.args); else if (q.kind === 'waste') await rpc('stock_adjust', q.args); else await rpc('pos_sale', { p: q }); queue.shift(); LS.set(K.queue, queue); markOnline(true); }
       catch (e) {
         if (e.offline) { markOnline(false); break; }
         failed.push({ sale: queue.shift(), error: e.message }); LS.set(K.queue, queue); LS.set(K.failed, failed);
@@ -84,7 +86,7 @@ onAuthStateChanged(null, async u => {
 });
 function route() {
   if (!me || !me.staff) { show('sNoStaff'); return; }
-  shift = me.shift || null; watchOnline(); renderOnlineBtn();
+  shift = me.shift || null; watchOnline(); renderOnlineBtn(); refreshMembers();
   $('#who').textContent = `${me.name}${me.admin ? ' (owner)' : ''}${shift ? ' · shift open' : ''}`;
   $('#salesBtn').hidden = $('#shiftBtn').hidden = !shift;
   if (!shift) { show('sOpen'); return; }
@@ -186,7 +188,7 @@ const total = () => r2(subtotal() - discAmt());
 function renderTicket() {
   const c = tk.customer;
   $('#memberBox').innerHTML = c
-    ? `<div class="memb">⭐ <span><b>${esc(c.name)}</b> · ${esc(c.memberId)}<br><small>${c.points} pts${tk.redeem ? ` · redeeming ${tk.redeem.points}` : ''}</small></span>${(site.rewards || []).some(r => r.points <= c.points) && !tk.redeem ? '<button class="btn ghost small" type="button" id="rwBtn">🎁 Reward</button>' : ''}<button class="btn ghost small x" type="button" id="mClear" aria-label="Remove member">✕</button></div>`
+    ? `<div class="memb">⭐ <span><b>${esc(c.name)}</b> · ${esc(c.memberId)}<br><small>${c.offline ? `offline · ~${c.points} pts as of ${new Date(c.asOf).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}` : `${c.points} pts`}${tk.redeem ? ` · redeeming ${tk.redeem.points}` : ''}</small></span>${!c.offline && (site.rewards || []).some(r => r.points <= c.points) && !tk.redeem ? '<button class="btn ghost small" type="button" id="rwBtn">🎁 Reward</button>' : ''}<button class="btn ghost small x" type="button" id="mClear" aria-label="Remove member">✕</button></div>`
     : `<label for="mq" style="margin:0 0 4px;font-weight:700">⭐ Customer ID (for points)</label><form class="mrow" id="mForm"><input id="mq" placeholder="e.g. CR-00042 or phone" autocomplete="off" inputmode="text" style="font-size:17px;padding:12px"><button class="btn small" type="submit">Find</button></form>`;
   $('#lines').innerHTML = tk.lines.length ? tk.lines.map((l, i) => `<div class="ln"><div><b>${esc(l.name)}</b>${l.detail ? `<small>${esc(l.detail)}</small>` : ''}${tk.note && i === 0 ? '' : ''}</div>
     <div class="qty">${l.reward ? '<span>1</span>' : `<button type="button" data-dec="${i}" aria-label="Less">−</button><span>${l.q}</span><button type="button" data-inc="${i}" aria-label="More">+</button>`}</div><b>${l.reward ? 'FREE' : money(l.price * l.q)}</b></div>`).join('')
@@ -211,11 +213,25 @@ $('#clearBtn').addEventListener('click', () => { if (!tk.lines.length && !tk.cus
 const confirmClear = () => window.confirm('Clear this sale?');
 function resetTicket() { tk = { lines: [], customer: null, redeem: null, discount: null, note: '' }; renderTicket(); }
 
-// member
+// member: online lookup, or the saved list when offline (phones stored only as SHA-256 hashes)
+async function refreshMembers() { if (!online || !me || !me.staff) return; try { const l = await rpc('pos_member_list'); LS.set(K.members, { at: Date.now(), list: l }); } catch (e) {} }
+setInterval(refreshMembers, 30 * 60000);
+const sha = async t => { const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t)); return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join(''); };
+async function localFind(q0) {
+  const c = LS.get(K.members, null); if (!c) return null; const q = String(q0).replace(/\s/g, '').toUpperCase(), d = q.replace(/\D/g, '');
+  let hit = null;
+  if (/^(CR-?)?\d{1,6}$/.test(q)) hit = c.list.find(m => m.memberId === 'CR-' + d.padStart(5, '0'));
+  else if (d.length >= 7 && crypto.subtle) { const h = await sha(d.startsWith('961') ? '+' + d : '+961' + d.replace(/^0+/, '')); hit = c.list.find(m => m.ph === h); }
+  return hit ? { uid: hit.uid, name: hit.name, memberId: hit.memberId, points: hit.points, offline: true, asOf: c.at } : null;
+}
+async function findMember(q) {
+  try { return await rpc('pos_find_customer', { p_q: q }); }
+  catch (err) { if (!err.offline) throw err; markOnline(false); const c = await localFind(q); if (!c) { const e2 = new Error(LS.get(K.members, null) ? 'No member found in the saved list (offline).' : 'Member lookup needs internet.'); e2.quiet = true; throw e2; } return c; }
+}
 $('#memberBox').addEventListener('submit', async e => {
   e.preventDefault(); const q = $('#mq').value.trim(); if (!q) return;
-  try { const c = await rpc('pos_find_customer', { p_q: q }); if (!c) return toast('No member found'); tk.customer = c; renderTicket(); toast(`⭐ ${c.name} · ${c.points} pts`); }
-  catch (err) { toast(err.offline ? 'Member lookup needs internet. You can sell without a member.' : errMsg(err)); }
+  try { const c = await findMember(q); if (!c) return toast('No member found'); tk.customer = c; renderTicket(); toast(`⭐ ${c.name}${c.offline ? ' (offline · points added when back online)' : ` · ${c.points} pts`}`); }
+  catch (err) { toast(err.quiet ? err.message : errMsg(err)); }
 });
 $('#memberBox').addEventListener('click', e => {
   if (e.target.id === 'mClear') { tk.lines = tk.lines.filter(l => !l.reward); tk.customer = null; tk.redeem = null; renderTicket(); }
@@ -223,7 +239,7 @@ $('#memberBox').addEventListener('click', e => {
     const rs = (site.rewards || []).filter(r => r.points <= tk.customer.points);
     openModal(`<h3>Redeem a reward</h3><p class="sub">${esc(tk.customer.name)} has ${tk.customer.points} points.</p><div class="chips2">${rs.map((r, i) => `<button type="button" class="chip" data-rw="${i}">🎁 ${esc(en(r.label))} · ${r.points} pts</button>`).join('')}</div><button class="btn ghost" type="button" data-close>Cancel</button>`);
     $('#mbox').onclick = ev => { const b = ev.target.closest('[data-rw]'); if (!b) return; const r = rs[+b.dataset.rw];
-      tk.redeem = { label: r.label, points: r.points }; tk.lines.push({ name: '🎁 ' + en(r.label), nameAr: ar(r.label), detail: `Reward · ${r.points} pts`, price: 0, q: 1, reward: true });
+      tk.redeem = { label: r.label, points: r.points }; tk.lines.push({ name: '🎁 ' + en(r.label), nameAr: ar(r.label), detail: `Reward · ${r.points} pts`, price: 0, q: 1, reward: true, ref: { k: 'r', label: en(r.label) } });
       closeModal(); $('#mbox').onclick = null; renderTicket(); };
   }
 });
@@ -266,9 +282,9 @@ const memberStrip = () => tk.customer
   : `<form class="mrow" id="payMemForm" style="margin-bottom:10px;align-items:center"><span style="white-space:nowrap">⭐</span><input id="payMq" placeholder="Customer ID for points (optional)" autocomplete="off"><button class="btn ghost small" type="submit">Add</button></form>`;
 $('#mbox').addEventListener('submit', async e => {
   if (e.target.id !== 'payMemForm') return; e.preventDefault(); const q = $('#payMq').value.trim(); if (!q) return;
-  try { const c = await rpc('pos_find_customer', { p_q: q }); if (!c) return toast('No member found');
-    tk.customer = c; renderTicket(); e.target.outerHTML = memberStrip(); toast(`⭐ ${c.name} · ${c.points} pts`); }
-  catch (err) { toast(err.offline ? 'Member lookup needs internet. You can sell without a member.' : errMsg(err)); }
+  try { const c = await findMember(q); if (!c) return toast('No member found');
+    tk.customer = c; renderTicket(); e.target.outerHTML = memberStrip(); toast(`⭐ ${c.name}${c.offline ? ' (offline)' : ` · ${c.points} pts`}`); }
+  catch (err) { toast(err.quiet ? err.message : errMsg(err)); }
 });
 function refModal(method) {
   const t = total();
@@ -448,8 +464,8 @@ async function salesPanel() {
   const row = (o, extra) => `<div class="ln"><div><b>${esc(o.receiptNo || 'Waiting to sync')}</b> · ${money(o.total ?? r2(o.items.reduce((t, l) => t + l.price * l.q, 0)))} · ${esc((o.payment || {}).method || '')}${o.name && o.name !== 'Walk-in' ? ' · ⭐ ' + esc(o.name) : ''}
     <small>${o.createdAt ? nowStr(o.createdAt.toMillis()) : nowStr(o.at)} · ${o.items.map(l => l.q + '× ' + esc(l.name)).join(', ')}${o.status === 'cancelled' ? ` · <b style="color:var(--bad)">CANCELLED</b> (${esc((o.void || {}).reason || '')})` : ''}</small></div><div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end">${extra}</div></div>`;
   $('#mbox').innerHTML = `<div style="display:flex;justify-content:space-between;align-items:center"><h3>Sales this shift</h3><button class="btn ghost small" type="button" data-close>Close</button></div>
-    ${failed.length ? `<div class="warn"><b>${failed.length} offline sale(s) could not be saved.</b> Show this to the owner.${failed.map((f, i) => `<div style="margin-top:6px">${money(r2(f.sale.items.reduce((t, l) => t + l.price * l.q, 0)))} · ${nowStr(f.sale.at)} · ${esc(f.error)} <button class="btn ghost small" type="button" data-fretry="${i}">Retry</button></div>`).join('')}</div>` : ''}
-    ${queue.length ? `<p class="sub">${queue.length} sale(s) waiting for internet:</p><div class="slist">${queue.map(q => row(q, '')).join('')}</div>` : ''}
+    ${failed.length ? `<div class="warn"><b>${failed.length} offline sale(s) could not be saved.</b> Show this to the owner.${failed.map((f, i) => `<div style="margin-top:6px">${f.sale.kind ? esc(f.sale.kind) : money(r2(f.sale.items.reduce((t, l) => t + l.price * l.q, 0)))} · ${nowStr(f.sale.at)} · ${esc(f.error)} <button class="btn ghost small" type="button" data-fretry="${i}">Retry</button></div>`).join('')}</div>` : ''}
+    ${queue.length ? `<p class="sub">${queue.length} item(s) waiting for internet${queue.some(q => q.kind) ? ` (incl. ${queue.filter(q => q.kind).length} paid-out/waste)` : ''}:</p><div class="slist">${queue.filter(q => !q.kind).map(q => row(q, '')).join('')}</div>` : ''}
     <div class="slist">${list.length ? list.map(o => row(o, `<button class="btn ghost small" type="button" data-rp="${esc(o.id)}">🖨</button>${o.status === 'completed' ? `<button class="btn ghost small" type="button" data-void="${esc(o.id)}">Cancel</button>` : ''}`)).join('') : (queue.length ? '' : '<div class="empty">No sales yet.</div>')}</div>`;
   $('#mbox').onclick = async e => {
     const rp = e.target.closest('[data-rp]'), vd = e.target.closest('[data-void]'), fr = e.target.closest('[data-fretry]');
@@ -533,20 +549,24 @@ function paidOutModal() {
     <label for="poNote">What was it for?</label><input id="poNote" maxlength="200" placeholder="e.g. Paid delivery driver">
     <div style="display:flex;gap:8px;margin-top:12px"><button class="btn" type="button" id="poOk" style="flex:1">Save</button><button class="btn ghost" type="button" data-close>Cancel</button></div>`);
   $('#poOk').onclick = async () => {
-    try { await rpc('pos_paid_out', { p_amount: Number($('#poAmt').value), p_currency: $('#poCur').value, p_category: $('#poCat').value, p_note: $('#poNote').value.trim() }); closeModal(); toast('Paid out saved'); }
-    catch (e) { toast(e.offline ? 'Paid-outs need internet. Write it down and enter it when back online.' : errMsg(e)); }
+    const args = { p_amount: Number($('#poAmt').value), p_currency: $('#poCur').value, p_category: $('#poCat').value, p_note: $('#poNote').value.trim(), p_client_id: uuid(), p_at: Date.now() };
+    if (!(args.p_amount > 0)) return toast('Enter the amount'); if (!args.p_note) return toast('Write what the money was for');
+    try { await rpc('pos_paid_out', args); closeModal(); toast('Paid out saved'); }
+    catch (e) { if (!e.offline) return toast(errMsg(e)); markOnline(false); queue.push({ kind: 'paidout', args, at: Date.now() }); LS.set(K.queue, queue); renderNet(); closeModal(); toast('Saved offline · will sync when back online'); }
   };
 }
 async function wasteModal() {
   let list = [];
-  try { list = await rpc('stock_list_for_staff'); } catch (e) { return toast(e.offline ? 'Needs internet.' : errMsg(e)); }
+  try { list = await rpc('stock_list_for_staff'); LS.set(K.ings, list); } catch (e) { if (!e.offline) return toast(errMsg(e)); list = LS.get(K.ings, []); if (!list.length) return toast('Needs internet the first time.'); }
   if (!list.length) return toast('No ingredients set up yet (Admin → Stock).');
   openModal(`<h3>🗑 Log waste</h3><label for="wIng">Ingredient</label><select id="wIng">${list.map(i => `<option value="${esc(i.id)}" data-u="${esc(i.unit)}">${esc(i.name)} (${esc(i.unit)})</option>`).join('')}</select>
     <label for="wQty">How much was thrown away</label><input id="wQty" type="number" min="0" step="any" inputmode="decimal" autofocus>
     <label for="wWhy">Why?</label><input id="wWhy" maxlength="200" placeholder="Expired, dropped, burnt…">
     <div style="display:flex;gap:8px;margin-top:12px"><button class="btn" type="button" id="wOk" style="flex:1">Save</button><button class="btn ghost" type="button" data-close>Cancel</button></div>`);
   $('#wOk').onclick = async () => { const q = Number($('#wQty').value); if (!(q > 0)) return toast('Enter the quantity');
-    try { await rpc('stock_adjust', { p_ing: $('#wIng').value, p_delta: -q, p_type: 'waste', p_note: $('#wWhy').value.trim() }); closeModal(); toast('Waste saved'); } catch (e) { toast(errMsg(e)); } };
+    const args = { p_ing: $('#wIng').value, p_delta: -q, p_type: 'waste', p_note: $('#wWhy').value.trim(), p_client_id: uuid() }; if (!args.p_note) return toast('Write why');
+    try { await rpc('stock_adjust', args); closeModal(); toast('Waste saved'); }
+    catch (e) { if (!e.offline) return toast(errMsg(e)); markOnline(false); queue.push({ kind: 'waste', args, at: Date.now() }); LS.set(K.queue, queue); renderNet(); closeModal(); toast('Saved offline · will sync when back online'); } };
 }
 
 try { if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {}); } catch (e) {}
