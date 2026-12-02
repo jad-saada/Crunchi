@@ -125,6 +125,22 @@ def t_counter_delivery_order(pg):
     assert pg.evaluate("document.querySelector('[data-md=now]').getAttribute('aria-pressed')") == 'true', 'counter back to normal sale'
 
 
+def t_delivery_from_member_id(pg):
+    pg.evaluate("""()=>{const s=JSON.parse(localStorage.getItem('crunchiDemoDB5')); s.cols.customers['memb1'].addresses=[{id:'a1',label:'Home',area:'Deir Qanoun El Nahr',details:'Main road, blue gate'},{id:'a2',label:'Work',area:'Tyre',details:'Hamra st, 2nd floor',lat:33.27,lng:35.2}]; localStorage.setItem('crunchiDemoDB5',JSON.stringify(s));}""")
+    pg.reload(); pg.wait_for_timeout(1500)
+    add_item(pg)
+    pg.click('[data-md="Delivery"]'); pg.wait_for_timeout(300)
+    pg.fill('#dq', '42'); pg.press('#dq', 'Enter'); pg.wait_for_timeout(600)
+    assert pg.input_value('#dName') == 'Rami' and '555' in pg.input_value('#dPhone'), 'name + phone filled from member ID'
+    assert 'blue gate' in pg.input_value('#dAddr'), 'first saved address filled'
+    pg.click('[data-sa="1"]')
+    assert pg.input_value('#dArea') == 'Tyre' and 'q=33.27,35.2' in pg.input_value('#dLoc'), 'second address with map pin'
+    pg.click('#dOk2'); pg.click('#paySend'); pg.wait_for_timeout(800)
+    o = [x for x in pg.evaluate(DB)['orders'].values() if x.get('source') == 'counter'][-1]
+    assert o['uid'] == 'memb1' and o['memberId'] == 'CR-00042' and o['area'] == 'Tyre' and o['deliveryFee'] == 3, f'order linked to member: {o.get("uid")} {o.get("area")}'
+    assert 'q=33.27,35.2' in o['location'], 'map pin saved on order'
+
+
 def t_cash_up(pg):
     pg.click('#shiftBtn'); pg.wait_for_timeout(600)
     txt = pg.inner_text('#mbox')
@@ -150,7 +166,7 @@ def main():
         ctx.add_init_script("window.__prints=[]; window.print=()=>{ window.__prints.push(document.getElementById('receipt').innerText); };")
         pg = owner_with_shift(ctx)
         tests = [('counter sale, points, change', lambda: t_counter_sale_points_and_change(pg)), ('underpaid cash blocked', lambda: t_underpaid_blocked(pg)),
-                 ('offline then sync', lambda: t_offline_then_sync(pg)), ('online order flow', lambda: t_online_order_flow(ctx, pg)), ('order source + double-entry guard', lambda: t_order_source_and_double_entry(ctx, pg)), ('counter delivery order + ticket', lambda: t_counter_delivery_order(pg)),
+                 ('offline then sync', lambda: t_offline_then_sync(pg)), ('online order flow', lambda: t_online_order_flow(ctx, pg)), ('order source + double-entry guard', lambda: t_order_source_and_double_entry(ctx, pg)), ('counter delivery order + ticket', lambda: t_counter_delivery_order(pg)), ('delivery from member ID + saved address', lambda: t_delivery_from_member_id(pg)),
                  ('cash-up + Z report', lambda: t_cash_up(pg)), ('admin screens load', lambda: t_admin_screens(ctx))]
         for name, fn in tests:
             try: fn(); print('PASS', name)

@@ -219,12 +219,34 @@ const areas = () => ((site.delivery || {}).areas || []);
 const dlFee = () => { const a = areas().find(x => en(x.name) === (tk.delivery || {}).area); return a ? Number(a.fee) || 0 : 0; };
 function deliveryModal() {
   const d = tk.delivery || { name: tk.customer ? tk.customer.name : '', phone: '', area: areas()[0] ? en(areas()[0].name) : '', address: '', location: '' }, dlv = tk.mode === 'Delivery';
+  let saved = [];
   openModal(`<h3>${dlv ? '🛵 Delivery details' : '🕒 Pickup details'}</h3>
-    <div class="two"><div><label for="dName">Customer name</label><input id="dName" value="${esc(d.name)}" maxlength="60" autofocus></div><div><label for="dPhone">Phone</label><input id="dPhone" value="${esc(d.phone)}" inputmode="tel" maxlength="30" placeholder="70 123 456"></div></div>
+    <form id="dFind" class="memb" style="margin-bottom:6px">⭐ <input id="dq" value="${esc(tk.customer ? tk.customer.memberId : '')}" placeholder="Customer ID (CR-00042) or phone" autocomplete="off" style="flex:1;min-width:0"><button class="btn small" type="submit">Find</button></form>
+    <div id="dWho" class="sub" style="margin:0 0 6px">${tk.customer ? '' : 'Registered? Enter their ID to fill everything in. Not registered: type the details below.'}</div>
+    <div id="dSaved" class="chips2" style="margin:0 0 6px;gap:6px"></div>
+    <div class="two"><div><label for="dName">Customer name</label><input id="dName" value="${esc(d.name)}" maxlength="60"></div><div><label for="dPhone">Phone</label><input id="dPhone" value="${esc(d.phone)}" inputmode="tel" maxlength="30" placeholder="70 123 456"></div></div>
     ${dlv ? `${areas().length ? `<label for="dArea">Area</label><select id="dArea">${areas().map(a => `<option value="${esc(en(a.name))}"${en(a.name) === d.area ? ' selected' : ''}>${esc(en(a.name))} · ${money(Number(a.fee) || 0)}</option>`).join('')}</select>` : ''}
       <label for="dAddr">Address (building, floor, landmark)</label><textarea id="dAddr" rows="2" maxlength="300">${esc(d.address)}</textarea>
       <label for="dLoc">Location link (optional, paste from WhatsApp)</label><input id="dLoc" value="${esc(d.location)}" placeholder="https://maps.google.com/…">` : ''}
     <div style="display:flex;gap:8px;margin-top:12px"><button class="btn" type="button" id="dOk2" style="flex:1">Save</button><button class="btn ghost" type="button" data-close>Cancel</button></div>`);
+  const useAddr = i => { const a = saved[i]; if (!a || !dlv) return;
+    if ($('#dArea') && areas().some(x => en(x.name) === a.area)) $('#dArea').value = a.area; else if (a.area) toast(`${a.area} isn't in your delivery areas, pick the closest one.`);
+    $('#dAddr').value = [a.details].filter(Boolean).join(''); $('#dLoc').value = a.lat != null && a.lng != null ? `https://maps.google.com/?q=${a.lat},${a.lng}` : '';
+    $('#dSaved').querySelectorAll('[data-sa]').forEach(b => b.setAttribute('aria-pressed', String(+b.dataset.sa === i))); };
+  const load = async q => {
+    try { const f = await findMember(q); if (!f) return toast('No member found. Type the details by hand.');
+      if (f.offline) return toast('Saved addresses need internet. Type the details by hand.');
+      const c = await rpc('pos_customer_delivery', { p_uid: f.uid }); if (!c) return toast('No member found');
+      tk.customer = { uid: c.uid, name: c.name, memberId: c.memberId, points: c.points };
+      $('#dName').value = c.name || ''; if (c.phone) $('#dPhone').value = c.phone; saved = c.addresses || [];
+      $('#dWho').innerHTML = `⭐ <b>${esc(c.name)}</b> · ${esc(c.memberId)} · ${c.points} pts${dlv ? (saved.length ? ' · pick an address:' : ' · no saved address, type it below') : ''}`;
+      $('#dSaved').innerHTML = dlv ? saved.map((a, i) => `<button type="button" class="chip" data-sa="${i}" aria-pressed="false" style="padding:7px 10px;font-size:13px">📍 ${esc(a.label || 'Address')} · ${esc(a.area || '')}</button>`).join('') : '';
+      if (dlv && saved.length && !(tk.delivery && tk.delivery.address)) useAddr(0);
+    } catch (err) { toast(err.quiet ? err.message : errMsg(err)); }
+  };
+  $('#dFind').onsubmit = e => { e.preventDefault(); const q = $('#dq').value.trim(); if (q) load(q); };
+  $('#dSaved').onclick = e => { const b = e.target.closest('[data-sa]'); if (b) useAddr(+b.dataset.sa); };
+  if (tk.customer && !tk.delivery) load(tk.customer.memberId); else (tk.customer ? $('#dName') : $('#dq')).focus();
   $('#dOk2').onclick = () => {
     const v = { name: $('#dName').value.trim(), phone: $('#dPhone').value.trim(), area: dlv && $('#dArea') ? $('#dArea').value : '', address: dlv ? $('#dAddr').value.trim() : '', location: dlv ? $('#dLoc').value.trim() : '' };
     if (!v.name) return toast('Enter the customer name'); if (v.phone.replace(/\D/g, '').length < 7) return toast('Enter the phone number'); if (dlv && !v.address) return toast('Enter the address');

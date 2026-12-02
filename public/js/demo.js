@@ -195,6 +195,8 @@ const POS = {
     else if (p_action === 'paid' || p_action === 'unpaid') o.paid = p_action === 'paid';
     else throw new Error('Unknown action.');
     commit(); return { points: pts, referral: false }; },
+  pos_customer_delivery({ p_uid }) { const u = curUser(); if (!u || !isStaffU(u.uid)) throw new Error('Not allowed.'); const c = col('customers')[p_uid]; if (!c) return null;
+    return { uid: p_uid, name: c.name, memberId: c.memberId, points: c.points || 0, phone: c.phone || '', addresses: (c.addresses || []).map(a => ({ label: a.label, area: a.area, details: a.details, lat: a.lat, lng: a.lng })) }; },
   pos_create_order({ p }) {
     const u = curUser(); if (!u || !isStaffU(u.uid)) throw new Error('Only cashiers can take orders.'); if (col('orders')[p.id]) return { id: p.id, duplicate: true };
     const d = p.delivery || {}; if (!d.name) throw new Error("Enter the customer's name."); if (String(d.phone || '').replace(/\D/g, '').length < 7) throw new Error("Enter the customer's phone number.");
