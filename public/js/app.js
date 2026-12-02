@@ -208,6 +208,7 @@ async function placeOrder() {
       notes: $('#notes').value.trim(), status: 'new', pointsAwarded: false, createdAt: serverTimestamp()
     };
     const ref = await addDoc(collection(db, 'orders'), o);
+    placedHere[ref.id] = Date.now(); lastPlaced = ref.id; tickEdit();
     if (mode === 'Delivery' && !$('#saveAddrBox').hidden && $('#saveAddr').checked) {
       const a = { id: newId(), label: $('#saveLabel').value.trim().slice(0, 30) || tx(areaSel().name).slice(0, 30), area: o.area, details: o.address.slice(0, 200), ...(pin || {}) };
       try { await saveAddrs([...myAddrs(), a]); chosenAddr = a.id; $('#saveAddr').checked = false; $('#saveLabel').value = ''; } catch (err) { toast(errMsg(err)); }
@@ -308,12 +309,40 @@ function renderAccount() {
   if (window.QRCode && me.memberId && qrFor !== me.memberId) { qrFor = me.memberId; $('#mQr').innerHTML = ''; new window.QRCode($('#mQr'), { text: me.memberId, width: 120, height: 120 }); }
   renderReview();
 }
+/* ---------- change an order during its first 60 seconds (server checks the time too) ---------- */
+const placedHere = {}; let lastPlaced = null, editTimer = null;
+const editLeft = o => { if (!o || o.status !== 'new' || o.source === 'pos' || o.source === 'counter') return 0; const at = placedHere[o.id] || o.placedAt || (o.createdAt && o.createdAt.toDate ? o.createdAt.toDate().getTime() : 0); return at ? Math.max(0, Math.ceil(60 - (Date.now() - at) / 1000)) : 0; };
+function tickEdit() {
+  clearInterval(editTimer); editTimer = null;
+  const step = () => {
+    const sentLeft = lastPlaced ? Math.max(0, Math.ceil(60 - (Date.now() - placedHere[lastPlaced]) / 1000)) : 0, st = (hist.find(x => x.id === lastPlaced) || {}).status;
+    $('#sentEdit').hidden = !(sentLeft > 0 && (!st || st === 'new')); if (!$('#sentEdit').hidden) $('#sentEdit').textContent = t('editBtn', { s: sentLeft });
+    let expired = false;
+    document.querySelectorAll('#history [data-ed]').forEach(btn => { const left = editLeft(hist.find(x => x.id === btn.dataset.ed)); if (left > 0) btn.textContent = t('editBtn', { s: left }); else expired = true; });
+    if (expired) renderHistory(hist);
+    if (!hist.some(o => editLeft(o) > 0) && !sentLeft) { clearInterval(editTimer); editTimer = null; }
+  };
+  step(); editTimer = setInterval(step, 1000);
+}
+$('#sentEdit').addEventListener('click', () => lastPlaced && editOrder(lastPlaced));
+async function editOrder(id) {
+  try {
+    const o = await rpc('customer_edit_order', { p_id: id });
+    cart = (o.items || []).map(x => ({ name: x.name, nameAr: x.nameAr || x.name, detail: x.detail || '', detailAr: x.detailAr || x.detail || '', price: x.price, q: x.q, ref: x.ref || null }));
+    mode = o.mode === 'Delivery' ? 'Delivery' : 'Pickup'; pay = o.payment || 'cash'; renderCheckout();
+    if (mode === 'Delivery') { chosenAddr = 'new'; const i = areaIdx(o.area); $('#area').value = i ? String(i) : ''; $('#addr').value = o.address || ''; const m = String(o.location || '').match(/q=(-?[\d.]+),(-?[\d.]+)/); pin = m ? { lat: +m[1], lng: +m[2] } : null; renderCheckout(); }
+    $('#notes').value = o.notes || ''; promo = null; $('#promoIn').value = o.promo || '';
+    save(); renderCart(); if (o.promo) checkPromo(o.promo, true);
+    lastPlaced = null; $('#sentEdit').hidden = true; $('#sent').classList.remove('on'); location.hash = 'order'; toast(t('editOpen'));
+  } catch (err) { toast(errMsg(err)); tickEdit(); }
+}
 function renderHistory(list) {
   hist = list || [];
-  $('#history').innerHTML = hist.length ? hist.map((o, i) => `<div class="line"><div class="t"><b>#${shortId(o.id)} · ${money(o.total)}</b> <span class="pill ${esc(o.status)}">${t('st_' + o.status)}</span><small>${o.createdAt ? o.createdAt.toDate().toLocaleString(AR() ? 'ar-LB' : undefined) : t('justNow')} · ${o.items.map(x => `${x.q}× ${esc(AR() ? x.nameAr || x.name : x.name)}`).join(AR() ? '، ' : ', ')}</small></div><button class="btn ghost small" type="button" data-re="${i}">${t('reorder')}</button></div>`).join('') : `<div class="empty">${t('noOrders')}</div>`;
+  $('#history').innerHTML = hist.length ? hist.map((o, i) => `<div class="line"><div class="t"><b>#${shortId(o.id)} · ${money(o.total)}</b> <span class="pill ${esc(o.status)}">${t('st_' + o.status)}</span><small>${o.createdAt ? o.createdAt.toDate().toLocaleString(AR() ? 'ar-LB' : undefined) : t('justNow')} · ${o.items.map(x => `${x.q}× ${esc(AR() ? x.nameAr || x.name : x.name)}`).join(AR() ? '، ' : ', ')}</small></div>${editLeft(o) > 0 ? `<button class="btn small" type="button" data-ed="${esc(o.id)}">${t('editBtn', { s: editLeft(o) })}</button>` : `<button class="btn ghost small" type="button" data-re="${i}">${t('reorder')}</button>`}</div>`).join('') : `<div class="empty">${t('noOrders')}</div>`;
   renderReview();
+  if (!editTimer && hist.some(o => editLeft(o) > 0)) tickEdit();
 }
-$('#history').addEventListener('click', e => { const r = e.target.closest('[data-re]'); if (!r) return; hist[+r.dataset.re].items.forEach(x => { for (let k = 0; k < x.q; k++) add({ name: x.name, nameAr: x.nameAr || x.name, detail: x.detail, detailAr: x.detailAr || x.detail, price: x.price }); }); location.hash = 'order'; });
+$('#history').addEventListener('click', e => { const ed = e.target.closest('[data-ed]'); if (ed) return editOrder(ed.dataset.ed); const r = e.target.closest('[data-re]'); if (!r) return; hist[+r.dataset.re].items.forEach(x => { for (let k = 0; k < x.q; k++) add({ name: x.name, nameAr: x.nameAr || x.name, detail: x.detail, detailAr: x.detailAr || x.detail, price: x.price }); }); location.hash = 'order'; });
 
 
 

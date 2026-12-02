@@ -249,6 +249,31 @@ def t_require_email(ctx):
     c.close()
 
 
+def t_edit_within_60s(ctx):
+    c = ctx.new_page(); c.errors = []; c.on('pageerror', lambda e: c.errors.append(str(e)))
+    c.goto(B + '?demo'); c.wait_for_timeout(800)
+    set_demo(c, "s.cols.settings.site.open=true; s.cols.settings.site.schedule={auto:false}; s.cols.settings.site.requireEmail=false")
+    c.reload(); c.wait_for_timeout(1500)
+    c.locator('[data-add]').first.click(); c.wait_for_timeout(200)
+    if c.locator('[data-mode="Pickup"]').count(): c.click('[data-mode="Pickup"]')
+    c.fill('#notes', 'no sugar'); c.click('#placeBtn'); c.wait_for_timeout(1200)
+    assert c.is_visible('#sentEdit') and 'Change my order' in c.inner_text('#sentEdit'), 'change button with countdown'
+    first = [k for k, x in c.evaluate(DB)['orders'].items() if x.get('notes') == 'no sugar' and x.get('status') == 'new']
+    c.click('#sentEdit'); c.wait_for_timeout(900)
+    o = c.evaluate(DB)['orders'][first[0]]
+    assert o['status'] == 'cancelled' and o.get('editedByCustomer'), 'old order withdrawn'
+    assert c.locator('#lines .line').count() >= 1 and c.input_value('#notes') == 'no sugar', 'cart refilled with the order'
+    c.locator('[data-add]').nth(1).click(); c.click('#placeBtn'); c.wait_for_timeout(1200)
+    new = [x for x in c.evaluate(DB)['orders'].values() if x.get('notes') == 'no sugar' and x.get('status') == 'new']
+    assert new and len(new[0]['items']) == 2, 'changed order placed again'
+    if c.is_visible('#sent.on'): c.click('#sent [data-close]')
+    set_demo(c, "Object.values(s.cols.orders).forEach(o=>{ if(o.status==='new') o.placedAt=Date.now()-90000 })")
+    c.reload(); c.wait_for_timeout(1500)
+    assert c.locator('#history [data-ed]').count() == 0, 'no change button after 60 seconds'
+    assert not c.errors, c.errors
+    c.close()
+
+
 def t_cash_up(pg):
     pg.click('#shiftBtn'); pg.wait_for_timeout(600)
     txt = pg.inner_text('#mbox')
@@ -275,7 +300,7 @@ def main():
         pg = owner_with_shift(ctx)
         tests = [('counter sale, points, change', lambda: t_counter_sale_points_and_change(pg)), ('build several sweets in a row', lambda: t_builder_multi(pg)), ('underpaid cash blocked', lambda: t_underpaid_blocked(pg)),
                  ('offline then sync', lambda: t_offline_then_sync(pg)), ('online order flow', lambda: t_online_order_flow(ctx, pg)), ('order source + double-entry guard', lambda: t_order_source_and_double_entry(ctx, pg)), ('counter delivery order + ticket', lambda: t_counter_delivery_order(pg)), ('delivery from member ID + saved address', lambda: t_delivery_from_member_id(pg)),
-                 ('driver out + drivers panel + delivered', lambda: t_drivers(pg)), ('receipt in Arabic / both', lambda: t_receipt_arabic(pg)), ('app promo code', lambda: t_app_promo(ctx)), ('require verified email (app)', lambda: t_require_email(ctx)), ('suppliers: purchase, part-paid, LBP payment', lambda: t_suppliers(ctx)),
+                 ('driver out + drivers panel + delivered', lambda: t_drivers(pg)), ('receipt in Arabic / both', lambda: t_receipt_arabic(pg)), ('app promo code', lambda: t_app_promo(ctx)), ('require verified email (app)', lambda: t_require_email(ctx)), ('change order within 60 seconds', lambda: t_edit_within_60s(ctx)), ('suppliers: purchase, part-paid, LBP payment', lambda: t_suppliers(ctx)),
                  ('cash-up + Z report', lambda: t_cash_up(pg)), ('admin screens load', lambda: t_admin_screens(ctx))]
         for name, fn in tests:
             try: fn(); print('PASS', name)

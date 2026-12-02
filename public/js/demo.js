@@ -83,6 +83,7 @@ function promoEval(code, uid, sub) {
 }
 const addDoc = async (c, data) => {
   if (c.col === 'orders' && data && !['pos', 'counter'].includes(data.source)) { // same rules as the server triggers
+    data = { ...data, placedAt: Date.now() };
     const st = col('settings').site || {}; if (st.requireEmail && st.emailVerifyEnabled && !((col('customers')[data.uid] || {}).emailVerified)) throw new Error('Please verify your email before ordering (My Crunchi › Email).');
     if (data.promo) { const r = promoEval(data.promo, data.uid, Number(data.subtotal) || 0); if (!r.ok) throw new Error(r.error); data = { ...data, promo: r.code, discount: r.amount, total: Math.round(((Number(data.subtotal) || 0) - r.amount + (Number(data.deliveryFee) || 0)) * 100) / 100 }; }
     else { data = { ...data }; delete data.discount; }
@@ -218,6 +219,11 @@ const POS = {
     const cur = p.currency === 'LBP' ? 'LBP' : 'USD', rate = cur === 'LBP' ? Number(p.rate) || 89500 : 1;
     col('supplier_moves')[p.id] = { supplierId: p.supplierId, type: 'payment', date: p.date || new Date().toISOString().slice(0, 10), amount: p.amount, currency: cur, rate, amountUsd: Math.round(p.amount / rate * 100) / 100, method: p.method || 'cash', note: p.note || '', at: { _ts: Date.now() } };
     commit(); return { id: p.id, amountUsd: Math.round(p.amount / rate * 100) / 100 }; },
+  customer_edit_order({ p_id }) { const u = curUser(), o = col('orders')[p_id];
+    if (!u || !o || o.uid !== u.uid || ['pos', 'counter'].includes(o.source)) throw new Error('Order not found.');
+    if (o.status !== 'new') throw new Error("The shop already started your order, so it can't be changed here. Message us on WhatsApp.");
+    if (Date.now() - (o.placedAt || 0) > 70000) throw new Error('The 60 seconds to change this order are over. Message us on WhatsApp if you need a change.');
+    const copy = JSON.parse(JSON.stringify(o)); o.status = 'cancelled'; o.editedByCustomer = true; commit(); return copy; },
   check_promo({ p_code, p_subtotal }) { const u = curUser(); if (!u) throw new Error('Please sign in.'); return promoEval(p_code, u.uid, p_subtotal); },
   admin_backup_list() { return (store.backups || []).map(b => ({ id: b.id, at: b.at, kind: b.kind, bytes: JSON.stringify(b.data).length })); },
   admin_backup_get({ p_id }) { store.backups ||= []; if (p_id == null) { const b = { id: Date.now(), at: new Date().toISOString(), kind: 'manual', data: { app: 'crunchi', version: 1, takenAt: new Date().toISOString(), tables: JSON.parse(JSON.stringify(store.cols)) } }; store.backups = [b, ...store.backups].slice(0, 8); commit(); return b.data; } const b = store.backups.find(x => x.id === p_id); return b ? b.data : null; },
