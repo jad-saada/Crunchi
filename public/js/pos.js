@@ -374,7 +374,7 @@ function onlinePanel(refresh) {
     ${(o.items || []).map(l => `<div>${l.q}× <b>${esc(String(l.name).split(' / ')[0])}</b>${l.detail ? ` <span class="sub">(${esc(String(l.detail).split(' / ')[0])})</span>` : ''}</div>`).join('')}
     ${o.notes ? `<div class="warn" style="margin:6px 0">📝 ${esc(o.notes)}</div>` : ''}
     <div class="row" style="margin-top:6px"><span>${payLabel(o)}</span><b style="color:var(--gold)">${money(o.total)}</b></div>
-    <div class="acts" style="margin-top:8px;flex-wrap:wrap;gap:6px">${o.status === 'new' ? `<button class="btn small" type="button" data-oa="preparing" data-oid="${esc(o.id)}">✓ Accept & prepare</button>` : ''}${o.status !== 'ready' ? `<button class="btn ${o.status === 'new' ? 'ghost ' : ''}small" type="button" data-oa="ready" data-oid="${esc(o.id)}">Ready</button>` : ''}
+    <div class="acts" style="margin-top:8px;flex-wrap:wrap;gap:6px">${o.status === 'new' ? `<button class="btn small" type="button" data-oa="preparing" data-oid="${esc(o.id)}">✓ Accept & print ticket</button>` : ''}${o.status !== 'ready' ? `<button class="btn ${o.status === 'new' ? 'ghost ' : ''}small" type="button" data-oa="ready" data-oid="${esc(o.id)}">Ready</button>` : ''}
       <button class="btn ${o.status === 'ready' ? '' : 'ghost '}small" type="button" data-oa="complete" data-oid="${esc(o.id)}">Complete + points</button><button class="btn ghost small" type="button" data-oa="print" data-oid="${esc(o.id)}">🖨 Ticket</button><button class="btn ghost small" type="button" data-oa="cancelled" data-oid="${esc(o.id)}">Cancel</button></div></div>`;
   const html = `<div data-online style="display:flex;justify-content:space-between;align-items:center"><h3 style="margin:0">🛎 Online orders</h3><button class="btn ghost small" type="button" data-close>Close</button></div>
     ${onlineOrders.length ? onlineOrders.map(card).join('') : '<div class="empty" style="margin-top:20px">No open online orders.</div>'}`;
@@ -385,7 +385,8 @@ function onlinePanel(refresh) {
     if (a === 'print') return printHTML(orderTicketHTML(o));
     if (a === 'cancelled') { if (!window.confirm(`Cancel order #${o.id.slice(-5).toUpperCase()} from ${o.name}?`)) return; }
     if (a === 'complete') return completeOnline(o);
-    try { b.disabled = true; await rpc('pos_order_action', { p_id: o.id, p_action: a }); toast(a === 'preparing' ? 'Accepted' : a === 'ready' ? 'Marked ready' : 'Cancelled'); if (a === 'preparing' && prefs.autoPrint) printHTML(orderTicketHTML(o)); }
+    if (a === 'preparing') printNow(orderTicketHTML(o)); // print right away, inside the tap, so no browser blocks it
+    try { b.disabled = true; await rpc('pos_order_action', { p_id: o.id, p_action: a }); toast(a === 'preparing' ? 'Accepted' : a === 'ready' ? 'Marked ready' : 'Cancelled'); }
     catch (err) { b.disabled = false; toast(err.offline ? 'Needs internet.' : errMsg(err)); }
   };
 }
@@ -434,6 +435,7 @@ function receiptHTML(r) {
     <div class="c">${esc(pa.receiptFooter || 'Thank you! Order online & earn points.')}</div>${r.offline ? '<div class="c">(saved offline)</div>' : ''}<br>`;
 }
 function printHTML(html) { $('#receipt').innerHTML = html; setTimeout(() => window.print(), 30); }
+function printNow(html) { $('#receipt').innerHTML = html; try { window.print(); } catch (e) {} }
 const printReceipt = r => printHTML(receiptHTML(r));
 
 /* ---------- sales list (this shift) ---------- */
