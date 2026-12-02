@@ -70,7 +70,23 @@ const setRaw = (r, data, opt) => { col(r.col)[r.id] = applyData(opt && opt.merge
 const updRaw = (r, data) => { if (!col(r.col)[r.id]) throw new Error('Not found'); col(r.col)[r.id] = applyData(col(r.col)[r.id], data); };
 const setDoc = async (r, data, opt) => { setRaw(r, data, opt); commit(); };
 const updateDoc = async (r, data) => { updRaw(r, data); commit(); };
-const addDoc = async (c, data) => { const r = doc(c); setRaw(r, data); commit(); return r; };
+function promoEval(code, uid, sub) {
+  const c = String(code || '').trim().toUpperCase(), p = col('promos')[c];
+  if (!p || p.active === false) return { ok: false, error: 'This code is not valid.' };
+  if (p.expires && new Date().toISOString().slice(0, 10) > p.expires) return { ok: false, error: 'This code has expired.' };
+  if ((p.minOrder || 0) > sub) return { ok: false, error: `This code needs an order of at least $${p.minOrder}.` };
+  const used = Object.values(col('orders')).filter(o => o.promo === c && o.status !== 'cancelled');
+  if (p.maxUses && used.length >= p.maxUses) return { ok: false, error: 'This code has been fully used.' };
+  if ((p.perCustomer ?? 1) > 0 && used.filter(o => o.uid === uid).length >= (p.perCustomer ?? 1)) return { ok: false, error: 'You already used this code.' };
+  const amt = Math.min(sub, Math.round((p.type === 'amount' ? p.value : (sub * p.value) / 100) * 100) / 100);
+  return { ok: true, code: c, amount: amt, label: p.type === 'amount' ? `$${p.value} off` : `${p.value}% off` };
+}
+const addDoc = async (c, data) => {
+  if (c.col === 'orders' && data && !['pos', 'counter'].includes(data.source)) { // same rule as the server trigger
+    if (data.promo) { const r = promoEval(data.promo, data.uid, Number(data.subtotal) || 0); if (!r.ok) throw new Error(r.error); data = { ...data, promo: r.code, discount: r.amount, total: Math.round(((Number(data.subtotal) || 0) - r.amount + (Number(data.deliveryFee) || 0)) * 100) / 100 }; }
+    else { data = { ...data }; delete data.discount; }
+  }
+  const r = doc(c); setRaw(r, data); commit(); return r; };
 const deleteDoc = async r => { delete col(r.col)[r.id]; Object.keys(store.cols).filter(k => k.startsWith(r.col + '/' + r.id + '/')).forEach(k => delete store.cols[k]); commit(); };
 const runTransaction = async (_db, fn) => { const res = await fn({ get: async r => docSnap(r.col, r.id), set: setRaw, update: updRaw }); commit(); return res; };
 const writeBatch = () => { const ops = []; return { set: (r, d, o) => ops.push(() => setRaw(r, d, o)), update: (r, d) => ops.push(() => updRaw(r, d)), delete: r => ops.push(() => delete col(r.col)[r.id]), commit: async () => { ops.forEach(f => f()); commit(); } }; };
@@ -182,16 +198,20 @@ const POS = {
   pos_paid_out({ p_amount, p_currency, p_category, p_note, p_client_id }) { if (p_client_id && col('expenses')[p_client_id]) return { id: p_client_id, duplicate: true }; const u = curUser(); const o = openShiftOf(u.uid); if (!o) throw new Error('Open a shift first.'); if (!(p_amount > 0)) throw new Error('Enter the amount paid out.'); if (!String(p_note || '').trim()) throw new Error('Write what the money was for.');
     const rate = ((col('settings').site || {}).pos || {}).lbpRate || 89500; const id = p_client_id || newId();
     col('expenses')[id] = { date: new Date().toISOString().slice(0, 10), category: p_category || 'Other', amount: p_amount, currency: p_currency, rate, amountUsd: r2(p_currency === 'USD' ? p_amount : p_amount / rate), note: p_note, paidFrom: 'drawer', shiftId: o[0], staffId: u.uid, by: staffName(u.uid), at: { _ts: Date.now() } }; commit(); return { id }; },
+  check_promo({ p_code, p_subtotal }) { const u = curUser(); if (!u) throw new Error('Please sign in.'); return promoEval(p_code, u.uid, p_subtotal); },
+  admin_backup_list() { return (store.backups || []).map(b => ({ id: b.id, at: b.at, kind: b.kind, bytes: JSON.stringify(b.data).length })); },
+  admin_backup_get({ p_id }) { store.backups ||= []; if (p_id == null) { const b = { id: Date.now(), at: new Date().toISOString(), kind: 'manual', data: { app: 'crunchi', version: 1, takenAt: new Date().toISOString(), tables: JSON.parse(JSON.stringify(store.cols)) } }; store.backups = [b, ...store.backups].slice(0, 8); commit(); return b.data; } const b = store.backups.find(x => x.id === p_id); return b ? b.data : null; },
   pos_order_action({ p_id, p_action, p_settle }) {
     const u = curUser(); if (!u || !isStaffU(u.uid)) throw new Error('Not allowed.'); const o = col('orders')[p_id]; if (!o || o.source === 'pos') throw new Error('Order not found.');
     const site = col('settings').site || {}; let pts = 0;
     if (p_action === 'preparing' || p_action === 'ready' || p_action === 'cancelled') { o.status = p_action; o.handledBy = staffName(u.uid); }
+    else if (p_action === 'out') { if (o.mode !== 'Delivery') throw new Error('Only delivery orders go out with a driver.'); if (!(p_settle && p_settle.driver)) throw new Error('Choose the driver.'); o.status = 'out'; o.driver = String(p_settle.driver).slice(0, 40); o.outAt = Date.now(); }
     else if (p_action === 'completed') { if (o.status === 'completed') return { points: 0, already: true };
       if (p_settle) { const sh = openShiftOf(u.uid); if (!sh) throw new Error('Open a shift to take payment at the counter.'); const rate = Number(p_settle.rate) || 89500;
         if (p_settle.method === 'cash') { const ci = p_settle.cashIn || {}, co = p_settle.changeOut || {}; if ((ci.usd || 0) + (ci.lbp || 0) / rate - (co.usd || 0) - (co.lbp || 0) / rate < (o.total || 0) - 0.15) throw new Error('Cash received is less than the total.'); }
         o.paid = true; o.shiftId = sh[0]; o.settle = { method: p_settle.method, cashIn: p_settle.method === 'cash' ? p_settle.cashIn : { usd: 0, lbp: 0 }, changeOut: p_settle.method === 'cash' ? p_settle.changeOut : { usd: 0, lbp: 0 }, rate, by: staffName(u.uid) }; }
-      if (!o.pointsAwarded && o.uid && col('customers')[o.uid]) { pts = Math.floor((o.subtotal ?? o.total ?? 0) * (Number(site.pointsPerDollar) || 0)); col('customers')[o.uid].points = (col('customers')[o.uid].points || 0) + pts; }
-      o.pointsAwarded = true; o.pointsGiven = pts; o.status = 'completed'; o.handledBy = staffName(u.uid); if (!o.stockApplied) applyStock(p_id, o); }
+      if (!o.pointsAwarded && o.uid && col('customers')[o.uid]) { pts = Math.floor(Math.max(0, (o.subtotal ?? o.total ?? 0) - (typeof o.discount === 'number' ? o.discount : 0)) * (Number(site.pointsPerDollar) || 0)); col('customers')[o.uid].points = (col('customers')[o.uid].points || 0) + pts; }
+      o.pointsAwarded = true; o.pointsGiven = pts; o.status = 'completed'; o.completedAt = Date.now(); o.handledBy = staffName(u.uid); if (!o.stockApplied) applyStock(p_id, o); }
     else if (p_action === 'paid' || p_action === 'unpaid') o.paid = p_action === 'paid';
     else throw new Error('Unknown action.');
     commit(); return { points: pts, referral: false }; },

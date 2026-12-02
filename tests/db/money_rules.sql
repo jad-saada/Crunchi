@@ -102,10 +102,32 @@ begin
   exception when others then ok := true; end; assert ok, 'sold-out item refused for app orders'; n := n + 1;
   update public.items set data = data || '{"soldOut":false}' where id = item;
 
+  -- ===== promo codes, drivers, ratings =====
+  insert into public.promos (id, data) values ('TPROMO10', '{"type":"pct","value":10,"perCustomer":1}');
+  perform set_config('request.jwt.claims', json_build_object('sub', cid, 'role', 'authenticated')::text, true);
+  execute 'set local role authenticated';
+  insert into public.orders (id, data) values ('t-web-00003', jsonb_build_object('uid', cid, 'name','Cust','mode','Delivery','area','X','address','Y','status','new','payment','cash','paid',false,
+    'subtotal',20,'deliveryFee',2,'total',1,'promo','tpromo10','items','[{"name":"Crepe","price":10,"q":2}]'::jsonb,'createdAt',jsonb_build_object('_ts', private.ms(now()))));
+  begin insert into public.orders (id, data) values ('t-web-00004', jsonb_build_object('uid', cid, 'status','new','subtotal',20,'total',18,'promo','TPROMO10','items','[{"name":"C","price":10,"q":2}]'::jsonb)); ok := false;
+  exception when others then ok := true; end; assert ok, 'promo code once per customer'; n := n + 1;
+  insert into public.orders (id, data) values ('t-web-00005', jsonb_build_object('uid', cid, 'status','new','subtotal',20,'total',5,'discount',15,'items','[{"name":"C","price":10,"q":2}]'::jsonb));
+  execute 'reset role';
+  assert (select (data->>'total')::numeric = 20 and (data->>'discount')::numeric = 2 from public.orders where id = 't-web-00003'), 'promo total calculated by the server'; n := n + 1;
+  assert (select not (data ? 'discount') from public.orders where id = 't-web-00005'), 'discount without a code removed'; n := n + 1;
+  execute 'set local role authenticated';
+  begin perform public.pos_order_action('t-web-00003', 'out', '{}'); ok := false; exception when others then ok := true; end; assert ok, 'driver required'; n := n + 1;
+  perform public.pos_order_action('t-web-00003', 'out', '{"driver":"Hassan"}');
+  r := public.pos_order_action('t-web-00003', 'completed', '{"method":"cash","rate":89500,"cashIn":{"usd":20},"changeOut":{"usd":0}}');
+  assert (r->>'points')::int = 18, 'points on the amount after the promo'; n := n + 1;
+  insert into public.feedback (id, data) values ('t-web-00003', jsonb_build_object('uid', cid, 'orderId', 't-web-00003', 'name', 'Cust', 'rating', 2, 'text', 'cold'));
+  execute 'reset role';
+  assert (select data->>'driver' = 'Hassan' and data ? 'completedAt' and data ? 'outAt' from public.orders where id = 't-web-00003'), 'driver + times recorded'; n := n + 1;
+  assert exists (select 1 from public.notifications where data->>'uid' = aid and data->>'type' = 'review'), 'owner alerted of low rating'; n := n + 1;
+
   -- ===== cash-up =====
   perform set_config('request.jwt.claims', json_build_object('sub', cid, 'role', 'authenticated')::text, true);
   execute 'set local role authenticated';
-  s := public.pos_close_shift(sh->>'id', '{"usd":30,"lbp":2510000}', 'test');
+  s := public.pos_close_shift(sh->>'id', '{"usd":50,"lbp":2510000}', 'test');  -- +20 cash from the delivered promo order
   assert (s->'diff'->>'usd')::numeric = 0 and (s->'diff'->>'lbp')::numeric = -5000, 'cash-up difference'; n := n + 1;
   begin perform public.pos_sale(jsonb_build_object('id','t-sale-0009','shiftId',sh->>'id','items','[{"name":"x","price":1,"q":1}]'::jsonb,'payment','{"method":"card"}'::jsonb)); ok := false;
   exception when others then ok := true; end; assert ok, 'no sales after closing'; n := n + 1;
@@ -121,6 +143,8 @@ begin
   begin update public.customers set data = data || '{"points":99999}' where id = cid; ok := not exists (select 1 from public.customers where id = cid and (data->>'points')::int = 99999);
   exception when others then ok := true; end; assert ok, 'customer cannot change own points'; n := n + 1;
   assert (select count(*) from public.ingredients) = 0 and (select count(*) from public.expenses) = 0 and (select count(*) from public.client_errors) = 0, 'customer sees no costs, expenses or errors'; n := n + 1;
+  assert (select count(*) from public.promos) = 0 and (select count(*) from public.config) = 0, 'customer sees no promo codes or private settings'; n := n + 1;
+  begin perform public.admin_backup_list(); ok := false; exception when others then ok := true; end; assert ok, 'customer cannot read backups'; n := n + 1;
   execute 'reset role';
 
   raise exception 'CRUNCHI TESTS PASSED (% checks, rolled back)', n;

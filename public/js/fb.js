@@ -30,7 +30,7 @@ export const parseList = txt => String(txt || '').split(',').map(s => s.trim()).
 
 export const offerLive = o => { const t = new Date().toISOString().slice(0, 10); return o.active && (!o.start || o.start <= t) && (!o.end || o.end >= t); };
 export const applyColors = c => { if (!c) return; const r = document.documentElement.style; if (c.bg) r.setProperty('--bg', c.bg); if (c.accent) r.setProperty('--gold', c.accent); };
-export const STATUS = { new: 'Received', preparing: 'Preparing', ready: 'Ready', completed: 'Completed', cancelled: 'Cancelled' };
+export const STATUS = { new: 'Received', preparing: 'Preparing', ready: 'Ready', out: 'Out for delivery', completed: 'Completed', cancelled: 'Cancelled' };
 
 if (DEMO && !document.getElementById('demoBar')) {
   const d = document.createElement('div'); d.id = 'demoBar';

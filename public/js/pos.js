@@ -9,7 +9,7 @@ const { doc, collection, query, where, getDoc, getDocs, onSnapshot } = fs;
 const en = s => String(s || '').split(' / ')[0].trim();
 const ar = s => { const p = String(s || '').split(' / '); return (p[1] || p[0]).trim(); };
 const LS = { get: (k, d) => { try { const v = JSON.parse(localStorage.getItem(k)); return v ?? d; } catch (e) { return d; } }, set: (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} } };
-const K = { members: 'crunchiPosMembers', ings: 'crunchiPosIngs', menu: 'crunchiPosMenu', queue: 'crunchiPosQueue', failed: 'crunchiPosFailed', me: 'crunchiPosMe', prefs: 'crunchiPosPrefs' };
+const K = { drivers: 'crunchiPosDrivers', members: 'crunchiPosMembers', ings: 'crunchiPosIngs', menu: 'crunchiPosMenu', queue: 'crunchiPosQueue', failed: 'crunchiPosFailed', me: 'crunchiPosMe', prefs: 'crunchiPosPrefs' };
 const r2 = n => Math.round(n * 100) / 100;
 const uuid = () => (crypto.randomUUID ? crypto.randomUUID() : 'x' + Date.now().toString(36) + Math.random().toString(36).slice(2)).toLowerCase();
 const show = id => ['sLoad', 'sLogin', 'sNoStaff', 'sOpen', 'sReg'].forEach(s => { $('#' + s).hidden = s !== id; });
@@ -70,6 +70,7 @@ async function loadMenu() {
     items = is.docs.map(d => ({ id: d.id, ...d.data() })).filter(x => x.active !== false).sort((a, b2) => (a.sort ?? 0) - (b2.sort ?? 0));
     offers = os.docs.map(d => ({ id: d.id, ...d.data() })).filter(o => o.active && (!offerLive || offerLive(o))).sort((a, b2) => (a.sort ?? 0) - (b2.sort ?? 0));
     LS.set(K.menu, { site, builder, items, offers, at: Date.now() });
+    if (user) getDoc(doc(db, 'config', 'drivers')).then(d => { drivers = d.exists() ? (d.data().list || []).filter(x => x && x.name) : []; LS.set(K.drivers, drivers); }).catch(() => {});
   } catch (e) {
     const c = LS.get(K.menu, null);
     if (c) ({ site, builder, items, offers } = c); else if (!items.length) { items = DEFAULT_ITEMS.map((x, i) => ({ id: 'd' + i, ...x })); offers = []; }
@@ -431,12 +432,12 @@ async function complete(payment) {
 
 
 /* ---------- online (app) orders at the counter ---------- */
-let onlineUnsub = null, online0 = null, onlineOrders = [], alarm = null;
-const ST = { new: 'New', preparing: 'Preparing', ready: 'Ready' };
+let onlineUnsub = null, online0 = null, onlineOrders = [], alarm = null, drivers = LS.get(K.drivers, []);
+const ST = { new: 'New', preparing: 'Preparing', ready: 'Ready', out: '🛵 Out' };
 function ring() { try { const a = new (window.AudioContext || window.webkitAudioContext)(); [0, 0.35, 0.7].forEach(d => { const o = a.createOscillator(), g = a.createGain(); o.frequency.value = 880; o.connect(g); g.connect(a.destination); g.gain.setValueAtTime(0.25, a.currentTime + d); o.start(a.currentTime + d); o.stop(a.currentTime + d + 0.22); }); } catch (e) {} }
 function watchOnline() {
   if (onlineUnsub) return;
-  onlineUnsub = onSnapshot(query(collection(db, 'orders'), where('status', 'in', ['new', 'preparing', 'ready'])), snap => {
+  onlineUnsub = onSnapshot(query(collection(db, 'orders'), where('status', 'in', ['new', 'preparing', 'ready', 'out'])), snap => {
     const list = snap.docs.map(d => ({ id: d.id, ...d.data() })).filter(o => o.source !== 'pos').sort((a, b) => (a.createdAt ? a.createdAt.toMillis() : 0) - (b.createdAt ? b.createdAt.toMillis() : 0));
     const fresh = online0 ? list.filter(o => o.status === 'new' && !online0.has(o.id)) : [];
     online0 = new Set(list.map(o => o.id)); onlineOrders = list; renderOnlineBtn(); if (!$('#sReg').hidden) renderTicket();
@@ -459,14 +460,15 @@ $('#onlineBtn').addEventListener('click', () => onlinePanel());
 $('#orderAlert').addEventListener('click', () => { $('#orderAlert').hidden = true; onlinePanel(); });
 const payLabel = o => (o.payment === 'whish' ? `Whish${o.whishRef ? ' · ref ' + esc(o.whishRef) : ''}` : 'Cash') + (o.paid ? ' · <b style="color:#7FE0A8">PAID</b>' : ' · not paid');
 function onlinePanel(refresh) {
-  const card = o => `<div class="card" style="padding:12px;margin:10px 0;border-inline-start:4px solid ${o.status === 'new' ? '#e5484d' : o.status === 'ready' ? '#7FE0A8' : 'var(--gold)'}">
+  const card = o => `<div class="card" style="padding:12px;margin:10px 0;border-inline-start:4px solid ${o.status === 'new' ? '#e5484d' : o.status === 'out' ? '#9FD0FF' : o.status === 'ready' ? '#7FE0A8' : 'var(--gold)'}">
     <div class="row" style="align-items:center;gap:8px;flex-wrap:wrap"><b>#${esc(o.id.slice(-5).toUpperCase())} · ${esc(o.name || '')}${o.memberId ? ' · ' + esc(o.memberId) : ''}</b>${o.source === 'counter' ? `<span class="pill">${chLabel(o.channel)} · by ${esc(o.takenBy || '')}</span>` : '<span class="pill">📱 App</span>'}<span class="pill">${ST[o.status] || esc(o.status)}</span></div>
     <div class="sub" style="margin:4px 0">${o.createdAt ? o.createdAt.toDate().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : ''} · <b>${esc(o.mode || '')}</b>${o.area ? ' · ' + esc(o.area) : ''}${o.address ? ' · ' + esc(o.address) : ''}${/^https:\/\/maps\.google\.com\/\?q=-?[\d.]+,-?[\d.]+$/.test(o.location || '') ? ` · <a href="${esc(o.location)}" target="_blank" rel="noopener" style="color:var(--gold)">📍 Map</a>` : ''}${o.phone ? ` · <a href="tel:${esc(o.phone)}" style="color:var(--gold)">${esc(o.phone)}</a>` : ''}</div>
     ${(o.items || []).map(l => `<div>${l.q}× <b>${esc(String(l.name).split(' / ')[0])}</b>${l.detail ? ` <span class="sub">(${esc(String(l.detail).split(' / ')[0])})</span>` : ''}</div>`).join('')}
     ${o.notes ? `<div class="warn" style="margin:6px 0">📝 ${esc(o.notes)}</div>` : ''}
+    ${o.status === 'out' ? `<div class="memb" style="margin:6px 0">🛵 With <b>${esc(o.driver || '')}</b> since ${o.outAt ? new Date(o.outAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : ''}</div>` : ''}
     <div class="row" style="margin-top:6px"><span>${payLabel(o)}</span><b style="color:var(--gold)">${money(o.total)}</b></div>
-    <div class="acts" style="margin-top:8px;flex-wrap:wrap;gap:6px">${o.status === 'new' ? `<button class="btn small" type="button" data-oa="preparing" data-oid="${esc(o.id)}">✓ Accept & print ticket</button>` : ''}${o.status !== 'ready' ? `<button class="btn ${o.status === 'new' ? 'ghost ' : ''}small" type="button" data-oa="ready" data-oid="${esc(o.id)}">Ready</button>` : ''}
-      <button class="btn ${o.status === 'ready' ? '' : 'ghost '}small" type="button" data-oa="complete" data-oid="${esc(o.id)}">Complete + points</button><button class="btn ghost small" type="button" data-oa="print" data-oid="${esc(o.id)}">🖨 Ticket</button><button class="btn ghost small" type="button" data-oa="cancelled" data-oid="${esc(o.id)}">Cancel</button></div></div>`;
+    <div class="acts" style="margin-top:8px;flex-wrap:wrap;gap:6px">${o.status === 'new' ? `<button class="btn small" type="button" data-oa="preparing" data-oid="${esc(o.id)}">✓ Accept & print ticket</button>` : ''}${o.status !== 'ready' && o.status !== 'out' ? `<button class="btn ${o.status === 'new' ? 'ghost ' : ''}small" type="button" data-oa="ready" data-oid="${esc(o.id)}">Ready</button>` : ''}${o.mode === 'Delivery' && o.status !== 'out' && o.status !== 'new' ? `<button class="btn ${o.status === 'ready' ? '' : 'ghost '}small" type="button" data-oa="out" data-oid="${esc(o.id)}">🛵 Out for delivery</button>` : ''}
+      <button class="btn ${o.status === 'out' || (o.status === 'ready' && o.mode !== 'Delivery') ? '' : 'ghost '}small" type="button" data-oa="complete" data-oid="${esc(o.id)}">${o.status === 'out' ? '✓ Delivered: take the cash' : 'Complete + points'}</button><button class="btn ghost small" type="button" data-oa="print" data-oid="${esc(o.id)}">🖨 Ticket</button><button class="btn ghost small" type="button" data-oa="cancelled" data-oid="${esc(o.id)}">Cancel</button></div></div>`;
   const html = `<div data-online style="display:flex;justify-content:space-between;align-items:center"><h3 style="margin:0">🛎 Online orders</h3><button class="btn ghost small" type="button" data-close>Close</button></div>
     ${onlineOrders.length ? onlineOrders.map(card).join('') : '<div class="empty" style="margin-top:20px">No open online orders.</div>'}`;
   if (refresh) { $('#mbox').innerHTML = html; return; }
@@ -476,6 +478,7 @@ function onlinePanel(refresh) {
     if (a === 'print') return printHTML(orderTicketHTML(o));
     if (a === 'cancelled') { if (!window.confirm(`Cancel order #${o.id.slice(-5).toUpperCase()} from ${o.name}?`)) return; }
     if (a === 'complete') return completeOnline(o);
+    if (a === 'out') return driverPick(o);
     if (a === 'preparing') printNow(orderTicketHTML(o)); // print right away, inside the tap, so no browser blocks it
     try { b.disabled = true; await rpc('pos_order_action', { p_id: o.id, p_action: a }); toast(a === 'preparing' ? 'Accepted' : a === 'ready' ? 'Marked ready' : 'Cancelled'); }
     catch (err) { b.disabled = false; toast(err.offline ? 'Needs internet.' : errMsg(err)); }
@@ -493,42 +496,83 @@ function completeOnline(o) {
     $('#ocOk').onclick = () => done(null); return; }
   openModal(`<h3>Complete order</h3>${head}<div class="due"><span>To collect</span><b>${money(o.total)}</b></div><p class="sub">How is it being paid?</p>
     <div class="acts" style="flex-wrap:wrap;gap:8px"><button class="btn" type="button" id="ocCash">Cash at the counter</button>${o.payment === 'whish' ? '<button class="btn ghost" type="button" id="ocWhish">Whish received</button>' : ''}<button class="btn ghost" type="button" id="ocCard">Card</button>
-    ${o.mode === 'Delivery' ? '<button class="btn ghost" type="button" id="ocLater">Driver collects (enter cash later)</button>' : ''}</div><button class="btn ghost small" type="button" data-close style="margin-top:12px">Back</button>`);
+    ${o.mode === 'Delivery' && o.status !== 'out' ? '<button class="btn ghost" type="button" id="ocLater">🛵 Send with a driver (cash later)</button>' : ''}</div><button class="btn ghost small" type="button" data-close style="margin-top:12px">Back</button>`);
   $('#ocCash').onclick = () => { if (!shift) return toast('Open a shift first.'); cashModal(Number(o.total) || 0, done, head); };
   if ($('#ocWhish')) $('#ocWhish').onclick = () => done({ method: 'whish', rate: rate(), ref: o.whishRef || '' });
   $('#ocCard').onclick = () => done({ method: 'card', rate: rate() });
-  if ($('#ocLater')) $('#ocLater').onclick = async () => { try { await rpc('pos_order_action', { p_id: o.id, p_action: 'ready' }); closeModal(); toast('Out for delivery. When the driver brings the cash, open the order and choose "Cash at the counter".'); } catch (err) { toast(errMsg(err)); } };
+  if ($('#ocLater')) $('#ocLater').onclick = () => driverPick(o);
 }
+function driverPick(o) {
+  openModal(`<h3>🛵 Out for delivery</h3><p class="sub">Order #${esc(o.id.slice(-5).toUpperCase())} · ${esc(o.name || '')} · ${esc(o.area || '')} · to collect ${o.paid ? 'nothing (paid)' : money(o.total)}</p>
+    <p class="sub" style="margin-top:8px">Who is taking it?</p>
+    <div class="chips2" style="gap:8px">${drivers.map((d, i) => `<button type="button" class="chip" data-drv="${i}" style="padding:12px 16px;font-size:16px">🛵 ${esc(d.name)}</button>`).join('') || '<span class="sub">No drivers saved yet (Admin → Settings → Counter → Drivers). Type a name:</span>'}</div>
+    <div class="acts" style="margin-top:10px"><input id="drvOther" maxlength="40" placeholder="Other driver name" style="flex:1;min-width:0"><button class="btn ghost" type="button" id="drvGo">Send</button></div>
+    <button class="btn ghost small" type="button" data-close style="margin-top:12px">Back</button>`);
+  const go = async name => {
+    if (!name) return toast('Choose the driver');
+    try { await rpc('pos_order_action', { p_id: o.id, p_action: 'out', p_settle: { driver: name } }); toast(`🛵 #${o.id.slice(-5).toUpperCase()} is out with ${name}${o.paid ? '' : ` · collect ${money(o.total)}`}`); onlinePanel(); }
+    catch (err) { toast(err.offline ? 'Needs internet.' : errMsg(err)); }
+  };
+  $('#mbox').onclick = e => { const b = e.target.closest('[data-drv]'); if (b) go(drivers[+b.dataset.drv].name); };
+  $('#drvGo').onclick = () => go($('#drvOther').value.trim());
+}
+async function driversPanel() {
+  openModal('<h3>🛵 Drivers</h3><div class="empty">Loading…</div>');
+  let done = [];
+  try { const since = new Date(); since.setHours(since.getHours() < 5 ? -19 : 5, 0, 0, 0); // business day starts 5 AM
+    done = (await getDocs(query(collection(db, 'orders'), where('mode', '==', 'Delivery'), where('completedAt', '>=', since.getTime())))).docs.map(d => ({ id: d.id, ...d.data() })).filter(x => x.driver && x.status === 'completed'); } catch (e) {}
+  const names = [...new Set([...drivers.map(d => d.name), ...onlineOrders.filter(x => x.status === 'out').map(x => x.driver), ...done.map(x => x.driver)])].filter(Boolean);
+  const rows = names.map(n => { const out = onlineOrders.filter(x => x.status === 'out' && x.driver === n), dl = done.filter(x => x.driver === n);
+    const owe = out.filter(x => !x.paid).reduce((t, x) => t + (Number(x.total) || 0), 0), fees = dl.reduce((t, x) => t + (Number(x.deliveryFee) || 0), 0);
+    return `<div class="card" style="padding:12px;margin:8px 0"><div class="row"><b>🛵 ${esc(n)}</b><span>${out.length ? `<b style="color:var(--gold)">Carrying ${money(owe)}</b>` : 'At the shop'}</span></div>
+      ${out.map(x => `<div class="sub">#${esc(x.id.slice(-5).toUpperCase())} · ${esc(x.area || '')} · ${x.paid ? 'paid' : money(x.total)} · out since ${x.outAt ? new Date(x.outAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : ''}</div>`).join('')}
+      <div class="sub" style="margin-top:4px">Today: ${dl.length} delivered · delivery fees ${money(fees)}</div></div>`; }).join('');
+  openModal(`<div style="display:flex;justify-content:space-between;align-items:center"><h3 style="margin:0">🛵 Drivers</h3><button class="btn ghost small" type="button" data-close>Close</button></div>
+    <p class="sub">"Carrying" is cash for orders still out. When a driver is back, open 🛎 Online → the order → "Delivered: take the cash".</p>${rows || '<div class="empty">No deliveries today.</div>'}`);
+}
+/* receipt language: Admin → Settings → Counter → Receipt language (en | ar | both) */
+const RCPT_AR = { Receipt: 'إيصال', Date: 'التاريخ', Cashier: 'الكاشير', 'Order via': 'الطلب عبر', Member: 'رقم العضو', Subtotal: 'المجموع الفرعي', Discount: 'حسم', TOTAL: 'المجموع',
+  Rate: 'سعر الصرف', 'Paid by': 'طريقة الدفع', Cash: 'نقداً', Card: 'بطاقة', 'Received USD': 'المستلم $', 'Received LBP': 'المستلم ل.ل', 'Change USD': 'الباقي $', 'Change LBP': 'الباقي ل.ل', Ref: 'المرجع',
+  'Points earned': 'النقاط المكتسبة', 'Points balance': 'رصيد النقاط', Note: 'ملاحظة', 'DELIVERY ORDER': 'طلب توصيل', 'PICKUP ORDER': 'طلب استلام', ORDER: 'طلب', Order: 'الطلب', 'Taken by': 'استلمه',
+  'DELIVER TO': 'التوصيل إلى', CUSTOMER: 'الزبون', Name: 'الاسم', Phone: 'الهاتف', Area: 'المنطقة', Address: 'العنوان', 'Delivery fee': 'رسم التوصيل', 'PAY ON DELIVERY': 'الدفع عند الاستلام',
+  'TO PAY': 'المطلوب', PAID: 'مدفوع', FREE: 'مجاناً', 'Points are added once the order is paid.': 'تُضاف النقاط بعد الدفع.', 'Points will be added when synced.': 'تُضاف النقاط عند عودة الإنترنت.',
+  'DRIVER TICKET': 'ورقة السائق', Items: 'عدد القطع', Time: 'الوقت', 'Scan for location': 'امسح للموقع', 'Call the customer when you arrive.': 'اتصل بالزبون عند الوصول.' };
+const rLang = () => pos().receiptLang || 'en';
+const T = k => { const a = RCPT_AR[k]; return !a ? k : rLang() === 'ar' ? a : rLang() === 'both' ? `${k} / ${a}` : k; };
+const W = html => (rLang() === 'ar' ? `<div dir="rtl">${html}</div>` : html);
+const pick = (enTxt, arTxt) => { const e = esc(String(enTxt || '').split(' / ')[0]), a = esc(arTxt || String(enTxt || '').split(' / ')[1] || ''); return rLang() === 'ar' ? (a || e) : rLang() === 'both' && a && a !== e ? `${e}<br>${a}` : e; };
+const itemName = l => pick(l.name, l.nameAr);
+const itemDetail = l => pick(l.detail, l.detailAr);
 function orderTicketHTML(o) {
   const L = (a, b) => `<div class="r"><span>${a}</span><span>${b}</span></div>`, no = esc(o.id.slice(-5).toUpperCase()), dlv = o.mode === 'Delivery', pa = pos();
   const via = o.source === 'counter' ? chLabel(o.channel).replace(/^\S+ /, '') : 'App';
   const t = Number(o.total) || 0, lbp = Math.ceil((t * rate()) / roundL()) * roundL(), at = o.createdAt ? (o.createdAt.toMillis ? o.createdAt.toMillis() : o.createdAt._ts) : Date.now();
   const nItems = (o.items || []).reduce((n, l) => n + l.q, 0);
-  const collect = o.paid ? `<div class="r bigp"><span>PAID</span><span>${o.payment === 'whish' ? 'Whish' : 'Cash'}</span></div>` : `<div class="c bigp" style="border:2px solid #000;padding:4px;margin:4px 0">${dlv ? 'PAY ON DELIVERY' : 'TO PAY'}: ${money(t)}<br>${fmtL(lbp)}</div>`;
-  const items = (o.items || []).map(l => `<div>${l.q} x ${esc(String(l.name).split(' / ')[0])}</div>${l.detail ? `<div style="padding-left:10px">${esc(String(l.detail).split(' / ')[0])}</div>` : ''}<div class="r"><span></span><span>${l.price ? money(l.price * l.q) : 'FREE'}</span></div>`).join('');
-  const addr = `${L('Name', esc(o.name || ''))}${o.phone ? L('Phone', esc(o.phone)) : ''}${dlv ? `${L('Area', esc(o.area || ''))}<div>Address: ${esc(o.address || '')}</div>` : ''}`;
+  const collect = o.paid ? `<div class="r bigp"><span>${T('PAID')}</span><span>${o.payment === 'whish' ? 'Whish' : T('Cash')}</span></div>` : `<div class="c bigp" style="border:2px solid #000;padding:4px;margin:4px 0">${dlv ? T('PAY ON DELIVERY') : T('TO PAY')}: ${money(t)}<br>${fmtL(lbp)}</div>`;
+  const items = (o.items || []).map(l => `<div>${l.q} x ${itemName(l)}</div>${l.detail ? `<div style="padding-inline-start:10px">${itemDetail(l)}</div>` : ''}<div class="r"><span></span><span>${l.price ? money(l.price * l.q) : T('FREE')}</span></div>`).join('');
+  const addr = `${L(T('Name'), esc(o.name || ''))}${o.phone ? L(T('Phone'), esc(o.phone)) : ''}${dlv ? `${L(T('Area'), esc(o.area || ''))}<div>${T('Address')}: ${esc(o.address || '')}</div>` : ''}`;
   // 1) customer receipt: same look as a counter receipt, marked DELIVERY / PICKUP with the details
   const receipt = `<div class="c"><h1>${esc(site.shopName || 'Crunchi')}</h1>${(pa.receiptHeader || '').split('\n').filter(Boolean).map(x => `<div>${esc(x)}</div>`).join('')}
-      <div class="bigp" style="font-size:18px;margin-top:4px">${dlv ? 'DELIVERY ORDER' : o.mode === 'Pickup' ? 'PICKUP ORDER' : 'ORDER'}</div></div><hr>
-    ${L('Order', '#' + no)}${L('Date', nowStr(at))}${L('Order via', esc(via))}${o.takenBy ? L('Taken by', esc(o.takenBy)) : ''}${o.memberId ? L('Member', esc(o.memberId)) : ''}<hr>
-    <div class="bigp" style="font-size:13px">${dlv ? 'DELIVER TO' : 'CUSTOMER'}</div>${addr}<hr>
+      <div class="bigp" style="font-size:18px;margin-top:4px">${dlv ? T('DELIVERY ORDER') : o.mode === 'Pickup' ? T('PICKUP ORDER') : T('ORDER')}</div></div><hr>
+    ${L(T('Order'), '#' + no)}${L(T('Date'), nowStr(at))}${L(T('Order via'), esc(via))}${o.takenBy ? L(T('Taken by'), esc(o.takenBy)) : ''}${o.memberId ? L(T('Member'), esc(o.memberId)) : ''}<hr>
+    <div class="bigp" style="font-size:13px">${dlv ? T('DELIVER TO') : T('CUSTOMER')}</div>${addr}<hr>
     ${items}<hr>
-    ${L('Subtotal', money(o.subtotal != null ? o.subtotal : t - (Number(o.deliveryFee) || 0)))}${dlv ? L('Delivery fee', money(Number(o.deliveryFee) || 0)) : ''}<div class="r bigp"><span>TOTAL</span><span>${money(t)}</span></div>
-    ${L('', fmtL(lbp))}${L('Rate', rate().toLocaleString('en-US'))}<hr>${collect}
-    ${o.memberId && !o.paid ? '<div>Points are added once the order is paid.</div>' : ''}
-    ${o.notes ? `<hr><div>Note: ${esc(o.notes)}</div>` : ''}<hr>
+    ${L(T('Subtotal'), money(o.subtotal != null ? o.subtotal : t - (Number(o.deliveryFee) || 0)))}${o.discount ? L(T('Discount') + (o.promo ? ` (${esc(o.promo)})` : ''), '-' + money(o.discount)) : ''}${dlv ? L(T('Delivery fee'), money(Number(o.deliveryFee) || 0)) : ''}<div class="r bigp"><span>${T('TOTAL')}</span><span>${money(t)}</span></div>
+    ${L('', fmtL(lbp))}${L(T('Rate'), rate().toLocaleString('en-US'))}<hr>${collect}
+    ${o.memberId && !o.paid ? `<div>${T('Points are added once the order is paid.')}</div>` : ''}
+    ${o.notes ? `<hr><div>${T('Note')}: ${esc(o.notes)}</div>` : ''}<hr>
     <div class="c">${esc(pa.receiptFooter || 'Thank you! Order online & earn points.')}</div><br>`;
-  if (!dlv) return receipt;
+  if (!dlv) return W(receipt);
   // 2) driver ticket
   const mapQ = /^https:\/\//.test(o.location || '') ? o.location : `https://maps.google.com/?q=${encodeURIComponent([o.address, o.area, 'Lebanon'].filter(Boolean).join(', '))}`;
   const mode = pa.driverTicket || 'two';
-  if (mode === 'none') return receipt;
-  return receipt + `${mode === 'two' ? '<div class="pgcut"></div>' : '<div class="c">- - - - - - ✂ DRIVER COPY - - - - - -</div><br>'}
+  if (mode === 'none') return W(receipt);
+  return W(receipt + `${mode === 'two' ? '<div class="pgcut"></div>' : '<div class="c">- - - - - - ✂ DRIVER COPY - - - - - -</div><br>'}
     <div class="c"><div class="bigp">DRIVER TICKET</div><div class="bigp" style="font-size:20px">#${no}</div></div><hr>
     <div class="bigp" style="font-size:14px">${esc(o.name || '')}</div>${o.phone ? `<div class="bigp" style="font-size:16px">📞 ${esc(o.phone)}</div>` : ''}<hr>
     <div class="bigp">${esc(o.area || '')}</div><div style="font-size:14px;font-weight:700">${esc(o.address || '')}</div>
-    <div class="c" style="margin-top:4px"><span data-qr="${esc(mapQ)}"></span><div>Scan for location${o.location ? '' : ' (from address)'}</div></div><hr>
-    ${L('Items', nItems)}${L('Time', nowStr(at))}${o.notes ? `<div>Note: ${esc(o.notes)}</div>` : ''}${collect}<div class="c">Call the customer when you arrive.</div><br>`;
+    <div class="c" style="margin-top:4px"><span data-qr="${esc(mapQ)}"></span><div>${T('Scan for location')}</div></div><hr>
+    ${L(T('Items'), nItems)}${L(T('Time'), nowStr(at))}${o.notes ? `<div>${T('Note')}: ${esc(o.notes)}</div>` : ''}${collect}<div class="c">${T('Call the customer when you arrive.')}</div><br>`);
 }
 async function pushBoxHTML() { const st = await pushState(); return st === 'on' ? '🔔 Order alerts are on for this device. <button class="btn ghost small" type="button" id="pPushOff">Turn off</button>' : st === 'off' ? '<button class="btn ghost" type="button" id="pPushOn">🔔 Turn on order alerts on this device</button>' : st === 'denied' ? 'Notifications are blocked for this site in the browser settings.' : st === 'ios-install' ? 'On iPhone/iPad: install the counter (Share → Add to Home Screen) to get alerts.' : ''; }
 
@@ -536,16 +580,16 @@ async function pushBoxHTML() { const st = await pushState(); return st === 'on' 
 function receiptHTML(r) {
   const p = r.payment || {}, pa = pos(), L = (a, b) => `<div class="r"><span>${a}</span><span>${b}</span></div>`;
   const disc = r.discountAmt ?? (r.discount && r.discount.amount) ?? 0;
-  return `<div class="c"><h1>${esc(site.shopName || 'Crunchi')}</h1>${(pa.receiptHeader || '').split('\n').filter(Boolean).map(x => `<div>${esc(x)}</div>`).join('')}</div><hr>
-    ${L('Receipt', esc(r.receiptNo))}${L('Date', nowStr(r.at))}${L('Cashier', esc(r.staffName || ''))}${r.channel && r.channel !== 'walkin' ? L('Order via', chLabel(r.channel).replace(/^\S+ /, '')) : ''}${r.customer ? L('Member', esc(r.customer.memberId || r.customer.name || '')) : ''}<hr>
-    ${r.items.map(l => `<div>${l.q} x ${esc(l.name)}</div>${l.detail ? `<div style="padding-left:10px">${esc(l.detail)}</div>` : ''}<div class="r"><span></span><span>${l.price ? money(l.price * l.q) : 'FREE'}</span></div>`).join('')}<hr>
-    ${L('Subtotal', money(r.subtotal))}${disc ? L('Discount', '-' + money(disc)) : ''}<div class="r bigp"><span>TOTAL</span><span>${money(r.total)}</span></div>
-    ${L('', fmtL(Math.ceil((r.total * (p.rate || rate())) / roundL()) * roundL()))}${L('Rate', (p.rate || rate()).toLocaleString('en-US'))}<hr>
-    ${L('Paid by', p.method === 'cash' ? 'Cash' : p.method === 'whish' ? 'Whish' : 'Card')}
-    ${p.method === 'cash' ? `${p.cashIn.usd ? L('Received USD', money(p.cashIn.usd)) : ''}${p.cashIn.lbp ? L('Received LBP', fmtL(p.cashIn.lbp)) : ''}${p.changeOut.usd ? L('Change USD', money(p.changeOut.usd)) : ''}${p.changeOut.lbp ? L('Change LBP', fmtL(p.changeOut.lbp)) : ''}` : p.ref ? L('Ref', esc(p.ref)) : ''}
-    ${r.customer && r.pointsGiven != null ? `<hr>${L('Points earned', '+' + r.pointsGiven)}${L('Points balance', r.customerPoints)}` : r.customer ? '<hr><div>Points will be added when synced.</div>' : ''}
-    ${r.note ? `<hr><div>Note: ${esc(r.note)}</div>` : ''}<hr>
-    <div class="c">${esc(pa.receiptFooter || 'Thank you! Order online & earn points.')}</div>${r.offline ? '<div class="c">(saved offline)</div>' : ''}<br>`;
+  return W(`<div class="c"><h1>${esc(site.shopName || 'Crunchi')}</h1>${(pa.receiptHeader || '').split('\n').filter(Boolean).map(x => `<div>${esc(x)}</div>`).join('')}</div><hr>
+    ${L(T('Receipt'), esc(r.receiptNo))}${L(T('Date'), nowStr(r.at))}${L(T('Cashier'), esc(r.staffName || ''))}${r.channel && r.channel !== 'walkin' ? L(T('Order via'), chLabel(r.channel).replace(/^\S+ /, '')) : ''}${r.customer ? L(T('Member'), esc(r.customer.memberId || r.customer.name || '')) : ''}<hr>
+    ${r.items.map(l => `<div>${l.q} x ${itemName(l)}</div>${l.detail ? `<div style="padding-inline-start:10px">${itemDetail(l)}</div>` : ''}<div class="r"><span></span><span>${l.price ? money(l.price * l.q) : T('FREE')}</span></div>`).join('')}<hr>
+    ${L(T('Subtotal'), money(r.subtotal))}${disc ? L(T('Discount'), '-' + money(disc)) : ''}<div class="r bigp"><span>${T('TOTAL')}</span><span>${money(r.total)}</span></div>
+    ${L('', fmtL(Math.ceil((r.total * (p.rate || rate())) / roundL()) * roundL()))}${L(T('Rate'), (p.rate || rate()).toLocaleString('en-US'))}<hr>
+    ${L(T('Paid by'), p.method === 'cash' ? T('Cash') : p.method === 'whish' ? 'Whish' : T('Card'))}
+    ${p.method === 'cash' ? `${p.cashIn.usd ? L(T('Received USD'), money(p.cashIn.usd)) : ''}${p.cashIn.lbp ? L(T('Received LBP'), fmtL(p.cashIn.lbp)) : ''}${p.changeOut.usd ? L(T('Change USD'), money(p.changeOut.usd)) : ''}${p.changeOut.lbp ? L(T('Change LBP'), fmtL(p.changeOut.lbp)) : ''}` : p.ref ? L(T('Ref'), esc(p.ref)) : ''}
+    ${r.customer && r.pointsGiven != null ? `<hr>${L(T('Points earned'), '+' + r.pointsGiven)}${L(T('Points balance'), r.customerPoints)}` : r.customer ? `<hr><div>${T('Points will be added when synced.')}</div>` : ''}
+    ${r.note ? `<hr><div>${T('Note')}: ${esc(r.note)}</div>` : ''}<hr>
+    <div class="c">${esc(pa.receiptFooter || 'Thank you! Order online & earn points.')}</div>${r.offline ? '<div class="c">(saved offline)</div>' : ''}<br>`);
 }
 function renderQRs() {
   $('#receipt').querySelectorAll('[data-qr]').forEach(el => {
@@ -628,12 +672,13 @@ $('#moreBtn').addEventListener('click', () => {
     <label class="check" style="display:flex;gap:10px;align-items:center;margin:8px 0"><input type="checkbox" id="pAuto" ${prefs.autoPrint ? 'checked' : ''}> Print receipt automatically after each sale</label>
     <p class="sub">Exchange rate: ${rate().toLocaleString('en-US')} LBP per $1 · LBP rounded to ${roundL().toLocaleString('en-US')}. The owner changes these in Admin → Settings → Counter.</p>
     <div class="acts" style="margin:10px 0">${shift ? '<button class="btn ghost" type="button" id="pPaid">💸 Paid out from drawer</button><button class="btn ghost" type="button" id="pSold">🚫 Mark items sold out</button><button class="btn ghost" type="button" id="pWaste">🗑 Log waste</button>' : ''}
-    ${lastReceipt ? '<button class="btn ghost" type="button" id="pLast">🖨 Reprint last receipt</button>' : ''}</div>
+    ${lastReceipt ? '<button class="btn ghost" type="button" id="pLast">🖨 Reprint last receipt</button>' : ''}<button class="btn ghost" type="button" id="pDrv">🛵 Drivers</button></div>
     ${DEMO ? '<p class="sub">Demo mode: sales are stored on this device only.</p>' : ''}
     <div class="pushbox" id="pPush" style="margin:10px 0"></div>
     <div style="display:flex;gap:8px;margin-top:14px;flex-wrap:wrap">${user ? '<button class="btn ghost" type="button" data-logout>Log out</button>' : ''}<a class="btn ghost" href="admin.html">Admin</a><button class="btn" type="button" data-close>Done</button></div>`);
   $('#pAuto').onchange = () => { prefs.autoPrint = $('#pAuto').checked; LS.set(K.prefs, prefs); };
   if ($('#pLast')) $('#pLast').onclick = () => printReceipt(lastReceipt);
+  $('#pDrv').onclick = driversPanel;
   if ($('#pSold')) $('#pSold').onclick = () => { closeModal(); soldMode = true; renderReg(); };
   const drawPush = async () => { const box = $('#pPush'); if (!box) return; box.innerHTML = await pushBoxHTML();
     if ($('#pPushOn')) $('#pPushOn').onclick = async () => { try { await turnOnPush(savePushSub); toast('Order alerts on 🔔'); } catch (e) { toast(e.message === 'denied' ? 'Notifications were not allowed.' : errMsg(e)); } drawPush(); };

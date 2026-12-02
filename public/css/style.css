@@ -51,7 +51,7 @@ select option{color:#000}
 .qty button{width:44px;height:44px;border-radius:12px;border:0;background:var(--card);color:var(--ink);font:700 18px Inter;cursor:pointer}
 .total{display:flex;justify-content:space-between;font-family:'Archivo Black',sans-serif;font-size:28px;margin-top:16px}
 .pill{display:inline-block;border-radius:999px;padding:2px 10px;font-size:13px;font-weight:700;background:var(--card);color:var(--soft)}
-.pill.new{background:var(--gold);color:var(--dark)}.pill.ready{background:#7FE0A8;color:#06301E}.pill.cancelled{color:var(--bad)}
+.pill.new{background:var(--gold);color:var(--dark)}.pill.ready{background:#7FE0A8;color:#06301E}.pill.out{background:#9FD0FF;color:#062A4D}.pill.cancelled{color:var(--bad)}
 .banner{background:var(--gold);color:var(--dark);font-weight:700;text-align:center;padding:10px 16px}
 .banner.closed{background:var(--bad);color:#3a0000}
 .sheet{position:fixed;inset:0;background:rgba(0,0,0,.55);display:none;align-items:center;justify-content:center;z-index:20;padding:16px}

@@ -103,3 +103,11 @@ Unexpected errors on customers' phones, the counter and admin are reported autom
 ## Customer order updates
 
 Customers get a 🔔 notification (and a phone alert if they turned them on) when their order is being prepared, ready / on its way, or cancelled. Admin's Orders tab and the counter use the same server rule (`pos_order_action`) for status, points, referral bonus and stock.
+
+## Drivers, promotions, ratings, backups (Dec 2026)
+- **Drivers**: Admin → Settings → Counter → Drivers (name, phone). On the counter, a delivery order goes "🛵 Out for delivery" with a driver; the customer gets "on its way". ☰ → Drivers shows what each driver is carrying and today's deliveries. Reports show deliveries and fees per driver.
+- **Promo codes**: Admin → Promotions. Checked and calculated by the server (`orders_promo` trigger, `check_promo`), applied to items only, points on the amount after discount. Codes live in the owner-only `promos` table.
+- **"We miss you"**: Admin → Promotions. Daily at 15:00 Beirut (`crunchi-winback` cron) to customers with no order in X days; optional promo code.
+- **Ratings**: ~1 hour after completion (`crunchi-ratings` cron, every 10 min, only 10:00–23:00). Opens the existing rating box in the app; ratings ≤3 alert the owner. Read them in Community → Order reviews.
+- **Receipt language**: Admin → Settings → Counter → English / Arabic / both.
+- **Backups**: weekly snapshot (Sunday 04:00 Beirut, last 8 kept) in `private.backups`; download in Admin → Settings → Backups. Download one monthly for an off-site copy.

@@ -121,7 +121,20 @@ function add(it) { const f = cart.find(x => x.name === it.name && x.detail === i
 const subTotal = () => cart.reduce((s, x) => s + x.price * x.q, 0);
 const areaSel = () => (site.delivery?.areas || [])[+$('#area').value - 1];
 const fee = () => (mode === 'Delivery' && areaSel() ? Number(areaSel().fee) || 0 : 0);
-const grand = () => Math.round((subTotal() + fee()) * 100) / 100;
+let promo = null; // { code, amount, label, sub } checked by the server
+const disc = () => (promo ? Math.min(promo.amount, subTotal()) : 0);
+const grand = () => Math.round((subTotal() - disc() + fee()) * 100) / 100;
+async function checkPromo(code, quiet) {
+  if (!code) { promo = null; renderCart(); return; }
+  if (!user || !me) { if (!quiet) { afterLogin = () => checkPromo(code); openLogin(); } return; }
+  try { const r = await rpc('check_promo', { p_code: code, p_subtotal: Math.round(subTotal() * 100) / 100 });
+    if (r && r.ok) { promo = { code: r.code, amount: Number(r.amount) || 0, label: r.label, sub: subTotal() }; if (!quiet) toast(t('promoOk', { c: r.code, l: r.label })); }
+    else { promo = null; if (!quiet || code) toast((r && r.error) || 'Invalid code'); }
+  } catch (err) { promo = null; toast(errMsg(err)); }
+  renderCart();
+}
+$('#promoBtn').addEventListener('click', () => checkPromo($('#promoIn').value.trim().toUpperCase()));
+$('#promoIn').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); checkPromo($('#promoIn').value.trim().toUpperCase()); } });
 function renderCheckout() {
   const dl = site.delivery || {}; const pm = site.payments || { cash: true };
   if (!dl.enabled && mode === 'Delivery') mode = 'Pickup';
@@ -161,15 +174,17 @@ function renderCart() {
   $('#navCount').textContent = cart.reduce((s, x) => s + x.q, 0);
   $('#lines').innerHTML = cart.length ? cart.map((x, i) => `<div class="line"><div class="t"><b>${esc(AR() ? x.nameAr : x.name)}</b>${x.detail ? `<small>${esc(AR() ? x.detailAr : x.detail)}</small>` : ''}</div><div class="qty"><button type="button" data-m="${i}" aria-label="−">−</button><span style="width:26px;text-align:center">${x.q}</span><button type="button" data-p="${i}" aria-label="+">+</button></div><span class="p" style="width:70px;text-align:end">${money(x.price * x.q)}</span></div>`).join('') : `<div class="empty">${t('emptyCart')}</div>`;
   const f = fee(); $('#subRow').hidden = $('#feeRow').hidden = mode !== 'Delivery' || !areaSel();
+  if (promo && Math.abs(promo.sub - subTotal()) > 0.001) { const c = promo.code; promo.sub = subTotal(); if (cart.length) checkPromo(c, true); else promo = null; }
+  $('#discRow').hidden = !promo || !cart.length; if (promo) { $('#subRow').hidden = false; $('#discLbl').textContent = t('discount', { c: promo.code }); $('#disc').textContent = '−' + money(disc()); }
   $('#subtotal').textContent = money(subTotal()); $('#fee').textContent = f ? money(f) : t('free'); $('#total').textContent = money(cart.length ? grand() : 0);
   const rate = Number(site.pointsPerDollar) || 0;
-  $('#pointsHint').textContent = cart.length && rate ? t('earn', { n: Math.floor(subTotal() * rate) }) : '';
+  $('#pointsHint').textContent = cart.length && rate ? t('earn', { n: Math.floor((subTotal() - disc()) * rate) }) : '';
 }
 $('#lines').addEventListener('click', e => { const m = e.target.closest('[data-m]'), p = e.target.closest('[data-p]'); if (m) { const i = +m.dataset.m; if (--cart[i].q < 1) cart.splice(i, 1); } else if (p) cart[+p.dataset.p].q++; else return; save(); renderCart(); });
 $('#form').addEventListener('submit', e => { e.preventDefault(); placeOrder(); });
 
 function orderText(id, o) {
-  return `New order #${shortId(id)} — ${o.memberId}\n${o.items.map(x => `${x.q}× ${x.name}${x.detail ? ' (' + x.detail + ')' : ''} — ${money(x.price * x.q)}`).join('\n')}\n${o.deliveryFee ? `Delivery: ${money(o.deliveryFee)}\n` : ''}Total: ${money(o.total)}\nPayment: ${o.payment === 'whish' ? 'Whish' + (o.whishRef ? ' (ref ' + o.whishRef + ')' : '') : 'Cash'}\n${o.mode}${o.area ? ': ' + o.area : ''}${o.address ? ', ' + o.address : ''}${o.location ? '\nLocation: ' + o.location : ''}\nName: ${o.name} · ${o.phone}${o.notes ? '\nNotes: ' + o.notes : ''}`;
+  return `New order #${shortId(id)} — ${o.memberId}\n${o.items.map(x => `${x.q}× ${x.name}${x.detail ? ' (' + x.detail + ')' : ''} — ${money(x.price * x.q)}`).join('\n')}\n${o.promo ? `Discount (${o.promo}): -${money(o.discount)}\n` : ''}${o.deliveryFee ? `Delivery: ${money(o.deliveryFee)}\n` : ''}Total: ${money(o.total)}\nPayment: ${o.payment === 'whish' ? 'Whish' + (o.whishRef ? ' (ref ' + o.whishRef + ')' : '') : 'Cash'}\n${o.mode}${o.area ? ': ' + o.area : ''}${o.address ? ', ' + o.address : ''}${o.location ? '\nLocation: ' + o.location : ''}\nName: ${o.name} · ${o.phone}${o.notes ? '\nNotes: ' + o.notes : ''}`;
 }
 async function placeOrder() {
   if (!cart.length) return toast(t('addFirst'));
@@ -185,7 +200,7 @@ async function placeOrder() {
     const o = {
       uid: user.uid, memberId: me.memberId || '', name: me.name, phone: me.phone,
       items: cart.map(x => ({ name: x.name, nameAr: x.nameAr, detail: x.detail, detailAr: x.detailAr, price: x.price, q: x.q, ref: x.ref || null })),
-      subtotal: Math.round(subTotal() * 100) / 100, deliveryFee: fee(), total: grand(), mode,
+      subtotal: Math.round(subTotal() * 100) / 100, deliveryFee: fee(), total: grand(), mode, ...(promo ? { promo: promo.code, discount: disc() } : {}),
       area: mode === 'Delivery' ? en(areaSel().name) : '', address: mode === 'Delivery' ? $('#addr').value.trim() : '', location: mode === 'Delivery' && pin ? mapUrl(pin) : '',
       payment: pay, whishRef: pay === 'whish' && $('#whishRef') ? $('#whishRef').value.trim() : '', paid: false,
       notes: $('#notes').value.trim(), status: 'new', pointsAwarded: false, createdAt: serverTimestamp()
@@ -195,7 +210,7 @@ async function placeOrder() {
       const a = { id: newId(), label: $('#saveLabel').value.trim().slice(0, 30) || tx(areaSel().name).slice(0, 30), area: o.area, details: o.address.slice(0, 200), ...(pin || {}) };
       try { await saveAddrs([...myAddrs(), a]); chosenAddr = a.id; $('#saveAddr').checked = false; $('#saveLabel').value = ''; } catch (err) { toast(errMsg(err)); }
     }
-    cart = []; save(); renderCart(); $('#notes').value = '';
+    cart = []; promo = null; $('#promoIn').value = ''; save(); renderCart(); $('#notes').value = '';
     $('#sentText').textContent = t('sentText', { id: shortId(ref.id), t: money(o.total) });
     const pm = site.payments || {};
     $('#sentPay').hidden = pay !== 'whish';
@@ -306,7 +321,7 @@ const NSEEN = 'crunchiNotifSeen';
 try { if (!localStorage.getItem(NSEEN)) localStorage.setItem(NSEEN, String(Date.now())); } catch (e) {} // first visit: older history counts as read
 const nTs = n => (n.createdAt && n.createdAt.toDate ? n.createdAt.toDate().getTime() : 0);
 const seenAt = () => { try { return Number(localStorage.getItem(NSEEN)) || 0; } catch (e) { return 0; } };
-const N_ICON = { item: '🆕', offer: '🏷️', post: '💬', approved: '✅', points: '⭐', order: '🛎', stock: '📦', orderStatus: '🧾' };
+const N_ICON = { item: '🆕', offer: '🏷️', post: '💬', approved: '✅', points: '⭐', order: '🛎', stock: '📦', orderStatus: '🧾', rate: '⭐', promo: '💛', review: '📝' };
 function watchNotifs() {
   if (notifUnsub) notifUnsub(); notifFirst = true;
   notifUnsub = onSnapshot(query(collection(db, 'notifications'), where('uid', 'in', user ? ['all', user.uid] : ['all']), orderBy('createdAt', 'desc'), limit(30)), s => {
@@ -434,9 +449,14 @@ $('#account').addEventListener('click', async e => {
 });
 
 /* ---------- review requests ---------- */
+let rateFor = null; // order id from a "rate your order" notification (#rate-<id>)
+function rateLink() { const m = location.hash.match(/^#rate-([\w-]+)$/); if (!m) return; rateFor = m[1]; history.replaceState(null, '', '#account'); document.getElementById('account')?.scrollIntoView(); if (typeof renderReview === 'function' && hist.length) renderReview(); }
+window.addEventListener('hashchange', rateLink); setTimeout(rateLink, 0);
 let rv = 0; let skipped = []; try { skipped = JSON.parse(localStorage.getItem('crunchiSkipReview') || '[]'); } catch (e) {}
 function renderReview() {
-  const o = hist.find(x => x.status === 'completed' && !reviewed.has(x.id) && !skipped.includes(x.id) && x.createdAt && Date.now() - x.createdAt.toDate().getTime() < 14 * 864e5);
+  if (rateFor && hist.length) { const f = hist.find(x => x.id === rateFor); if (f && reviewed.has(f.id)) { toast(t('alreadyRated')); rateFor = null; } }
+  const o = (rateFor && hist.find(x => x.id === rateFor && x.status === 'completed' && !reviewed.has(x.id))) || hist.find(x => x.status === 'completed' && !reviewed.has(x.id) && !skipped.includes(x.id) && x.createdAt && Date.now() - x.createdAt.toDate().getTime() < 14 * 864e5);
+  if (o && o.id === rateFor) { rateFor = null; setTimeout(() => { const b = $('#reviewBox'); if (b) b.scrollIntoView({ behavior: 'smooth', block: 'center' }); }, 300); }
   if (!o) { $('#reviewBox').innerHTML = ''; return; }
   if ($('#reviewBox').dataset.for === o.id && $('#rvText')) return;
   $('#reviewBox').dataset.for = o.id; rv = 0;

@@ -141,6 +141,62 @@ def t_delivery_from_member_id(pg):
     assert 'q=33.27,35.2' in o['location'], 'map pin saved on order'
 
 
+def set_demo(pg, js):
+    pg.evaluate("()=>{const s=JSON.parse(localStorage.getItem('crunchiDemoDB5'));" + js + ";localStorage.setItem('crunchiDemoDB5',JSON.stringify(s));}")
+
+
+def t_drivers(pg):
+    set_demo(pg, "s.cols.config={drivers:{list:[{name:'Hassan',phone:'70111222'}]}}")
+    pg.reload(); pg.wait_for_timeout(1800)
+    pg.click('#onlineBtn'); pg.wait_for_timeout(400)
+    pg.locator('[data-oa="out"]').first.click(); pg.wait_for_timeout(300)
+    pg.click('[data-drv="0"]'); pg.wait_for_timeout(900)
+    out = [x for x in pg.evaluate(DB)['orders'].values() if x.get('status') == 'out']
+    assert out and out[0]['driver'] == 'Hassan', f'order out with driver: {out}'
+    assert 'Hassan' in pg.inner_text('#mbox') and 'Out' in pg.inner_text('#mbox'), 'online list shows the driver'
+    pg.click('#mbox [data-close]'); pg.click('#moreBtn'); pg.click('#pDrv'); pg.wait_for_timeout(800)
+    assert 'Carrying' in pg.inner_text('#mbox') and 'Hassan' in pg.inner_text('#mbox'), 'drivers panel shows cash carried'
+    pg.click('#mbox [data-close]'); pg.click('#onlineBtn'); pg.wait_for_timeout(400)
+    pg.locator('button:has-text("Delivered: take the cash")').first.click(); pg.click('#ocCash'); pg.fill('#cUsd', '50'); pg.dispatch_event('#cUsd', 'input'); pg.click('#cOk'); pg.wait_for_timeout(900)
+    o = pg.evaluate(DB)['orders']
+    done = [x for x in o.values() if x.get('driver') == 'Hassan']
+    assert done[0]['status'] == 'completed' and done[0].get('completedAt'), f'delivered order completed: {done[0].get("status")}'
+    if pg.is_visible('#modal.on'): pg.click('#mbox [data-close]')
+
+
+def t_receipt_arabic(pg):
+    set_demo(pg, "s.cols.settings.site.pos=Object.assign(s.cols.settings.site.pos||{}, {receiptLang:'ar'})")
+    pg.reload(); pg.wait_for_timeout(1800)
+    add_item(pg); pg.click('#payCash'); pg.fill('#cUsd', '20'); pg.dispatch_event('#cUsd', 'input'); pg.click('#cOk'); pg.wait_for_timeout(700)
+    last = pg.evaluate('window.__prints[window.__prints.length-1]')
+    assert 'المجموع' in last and 'TOTAL' not in last, 'Arabic receipt'
+    set_demo(pg, "s.cols.settings.site.pos.receiptLang='both'"); pg.reload(); pg.wait_for_timeout(1800)
+    add_item(pg); pg.click('#payCash'); pg.fill('#cUsd', '20'); pg.dispatch_event('#cUsd', 'input'); pg.click('#cOk'); pg.wait_for_timeout(700)
+    last = pg.evaluate('window.__prints[window.__prints.length-1]')
+    assert 'TOTAL / المجموع' in last, 'English + Arabic receipt'
+    set_demo(pg, "s.cols.settings.site.pos.receiptLang='en'"); pg.reload(); pg.wait_for_timeout(1800)
+
+
+def t_app_promo(ctx):
+    c = ctx.new_page(); c.errors = []; c.on('pageerror', lambda e: c.errors.append(str(e)))
+    c.goto(B + '?demo'); c.wait_for_timeout(800)
+    set_demo(c, "s.cols.promos={SAVE10:{type:'pct',value:10,minOrder:0,perCustomer:1,active:true}}; s.cols.settings.site.open=true; s.cols.settings.site.schedule={auto:false}")
+    c.reload(); c.wait_for_timeout(1500)
+    c.locator('[data-add]').first.click(); c.locator('[data-add]').first.click(); c.wait_for_timeout(300)
+    c.fill('#promoIn', 'save10'); c.click('#promoBtn'); c.wait_for_timeout(600)
+    assert c.is_visible('#discRow'), 'discount shown at checkout'
+    if c.locator('[data-mode="Pickup"]').count(): c.click('[data-mode="Pickup"]')
+    c.click('#placeBtn'); c.wait_for_timeout(1200)
+    o = [x for x in c.evaluate(DB)['orders'].values() if x.get('promo') == 'SAVE10']
+    assert o and abs(o[0]['discount'] - round(o[0]['subtotal'] * 0.1, 2)) < 0.01 and abs(o[0]['total'] - (o[0]['subtotal'] - o[0]['discount'])) < 0.01, f'promo applied on order: {o}'
+    if c.is_visible('#sent.on'): c.click('#sent [data-close]')
+    c.goto(B + '?demo#order'); c.wait_for_timeout(1200)
+    c.locator('[data-add]').first.click(); c.fill('#promoIn', 'SAVE10'); c.click('#promoBtn'); c.wait_for_timeout(600)
+    assert not c.is_visible('#discRow'), 'second use blocked'
+    assert not c.errors, f'app errors: {c.errors}'
+    c.close()
+
+
 def t_cash_up(pg):
     pg.click('#shiftBtn'); pg.wait_for_timeout(600)
     txt = pg.inner_text('#mbox')
@@ -152,7 +208,7 @@ def t_cash_up(pg):
 
 def t_admin_screens(ctx):
     pg = ctx.new_page(); pg.errors = []; pg.on('pageerror', lambda e: pg.errors.append(str(e)))
-    for tab in ['dash', 'reports', 'orders', 'stock', 'expenses', 'settings']:
+    for tab in ['dash', 'reports', 'orders', 'stock', 'expenses', 'promos', 'settings']:
         pg.goto(B + f'admin.html?demo#{tab}'); pg.wait_for_timeout(1300)
         assert 'Loading' not in pg.inner_text('#view')[:200] or tab == 'settings', f'{tab} rendered'
     assert not pg.errors, f'admin errors: {pg.errors}'
@@ -167,6 +223,7 @@ def main():
         pg = owner_with_shift(ctx)
         tests = [('counter sale, points, change', lambda: t_counter_sale_points_and_change(pg)), ('underpaid cash blocked', lambda: t_underpaid_blocked(pg)),
                  ('offline then sync', lambda: t_offline_then_sync(pg)), ('online order flow', lambda: t_online_order_flow(ctx, pg)), ('order source + double-entry guard', lambda: t_order_source_and_double_entry(ctx, pg)), ('counter delivery order + ticket', lambda: t_counter_delivery_order(pg)), ('delivery from member ID + saved address', lambda: t_delivery_from_member_id(pg)),
+                 ('driver out + drivers panel + delivered', lambda: t_drivers(pg)), ('receipt in Arabic / both', lambda: t_receipt_arabic(pg)), ('app promo code', lambda: t_app_promo(ctx)),
                  ('cash-up + Z report', lambda: t_cash_up(pg)), ('admin screens load', lambda: t_admin_screens(ctx))]
         for name, fn in tests:
             try: fn(); print('PASS', name)

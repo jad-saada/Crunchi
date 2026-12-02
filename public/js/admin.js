@@ -7,8 +7,8 @@ import { auth, db, fs, onAuthStateChanged, signOut, $, money, esc, toast, errMsg
 const { doc, collection, onSnapshot, query, where, orderBy, limit, getDocs, getDoc, setDoc, addDoc, updateDoc, deleteDoc, runTransaction, increment, serverTimestamp, Timestamp, getCountFromServer, writeBatch } = fs;
 let me = null, posts = [], pendingPosts = [];
 
-const TABS = [['dash', 'Dashboard'], ['reports', 'Reports'], ['orders', 'Orders'], ['menu', 'Menu'], ['offers', 'Offers'], ['stock', 'Stock'], ['expenses', 'Expenses'], ['community', 'Community'], ['customers', 'Customers'], ['settings', 'Settings']];
-let tab = (location.hash.slice(1).match(/^(dash|reports|orders|menu|offers|stock|expenses|community|customers|settings)$/) || [])[0] || 'dash', site = {}, builder = {}, items = [], offers = [], live = [], customers = [];
+const TABS = [['dash', 'Dashboard'], ['reports', 'Reports'], ['orders', 'Orders'], ['menu', 'Menu'], ['offers', 'Offers'], ['stock', 'Stock'], ['expenses', 'Expenses'], ['promos', 'Promotions'], ['community', 'Community'], ['customers', 'Customers'], ['settings', 'Settings']];
+let tab = location.hash === '#reviews' ? 'community' : (location.hash.slice(1).match(/^(dash|reports|orders|menu|offers|stock|expenses|promos|community|customers|settings)$/) || [])[0] || 'dash', site = {}, builder = {}, items = [], offers = [], live = [], customers = [];
 const subs = [];
 
 /* ---------- login ---------- */
@@ -28,7 +28,7 @@ onAuthStateChanged(auth, async u => {
   subs.push(onSnapshot(query(collection(db, 'items'), orderBy('sort')), s => { items = s.docs.map(d => ({ id: d.id, ...d.data() })); rerender(['menu']); }));
   subs.push(onSnapshot(query(collection(db, 'offers'), orderBy('sort')), s => { offers = s.docs.map(d => ({ id: d.id, ...d.data() })); rerender(['offers']); }));
   let known = null;
-  subs.push(onSnapshot(query(collection(db, 'orders'), where('status', 'in', ['new', 'preparing', 'ready']), orderBy('createdAt')), s => {
+  subs.push(onSnapshot(query(collection(db, 'orders'), where('status', 'in', ['new', 'preparing', 'ready', 'out']), orderBy('createdAt')), s => {
     live = s.docs.map(d => ({ id: d.id, ...d.data() }));
     const ids = new Set(live.map(o => o.id));
     if (known && live.some(o => !known.has(o.id))) { beep(); toast('New order!'); }
@@ -45,7 +45,7 @@ onAuthStateChanged(auth, async u => {
 $('#tabs').addEventListener('click', e => { const t = e.target.closest('[data-tab]'); if (!t) return; tab = t.dataset.tab; document.querySelectorAll('[data-tab]').forEach(x => x.setAttribute('aria-pressed', x === t)); render(); });
 const rerender = tabs => { if (tabs.includes(tab) && !$('#sheet').classList.contains('on')) render(); };
 function beep() { try { const a = new AudioContext(), o = a.createOscillator(); o.frequency.value = 880; o.connect(a.destination); o.start(); o.stop(a.currentTime + 0.25); } catch (e) {} }
-function render() { ({ dash, reports, stock, expenses, orders: renderOrders, menu, offers: renderOffers, community, customers: renderCustomers, settings })[tab](); }
+function render() { ({ dash, reports, stock, expenses, orders: renderOrders, menu, offers: renderOffers, promos, community, customers: renderCustomers, settings })[tab](); }
 const V = html => { $('#view').innerHTML = html; };
 
 /* ---------- sheet ---------- */
@@ -104,7 +104,7 @@ async function dash() {
     const all = snap.docs.map(d => ({ id: d.id, ...d.data() }));
     const inR = (o, a, b) => { const t = tsOf(o); return t >= a.getTime() && t < b.getTime(); };
     const cur = all.filter(o => o.status === 'completed' && inR(o, R.from, R.to)), prev = all.filter(o => o.status === 'completed' && inR(o, R.pFrom, R.pTo));
-    const pending = all.filter(o => o.source !== 'pos' && ['new', 'preparing', 'ready'].includes(o.status) && inR(o, R.from, R.to));
+    const pending = all.filter(o => o.source !== 'pos' && ['new', 'preparing', 'ready', 'out'].includes(o.status) && inR(o, R.from, R.to));
     const sum = (a, f) => a.reduce((t, o) => t + (Number(f(o)) || 0), 0);
     const sales = sum(cur, o => o.total), pSales = sum(prev, o => o.total), cogs = sum(cur, o => o.cogs || 0), pCogs = sum(prev, o => o.cogs || 0), costed = cur.some(o => o.cogs > 0);
     // buckets
@@ -391,8 +391,9 @@ async function reports() {
   const open = all.filter(o => o.source !== 'pos' && !['completed', 'cancelled'].includes(o.status));
   const shifts = ss.docs.map(d => ({ id: d.id, ...d.data() })).filter(x => ms(x.openedAt) < to.getTime() && (ms(x.closedAt) || Date.now()) >= from.getTime()).sort((a, b) => ms(b.openedAt) - ms(a.openedAt));
   const sum = (a, f) => a.reduce((t, o) => t + (Number(f(o)) || 0), 0);
-  const net = sum(done, o => o.total), gross = sum(done, o => o.subtotal ?? o.total), disc = sum(done, o => (o.discount && o.discount.amount) || 0), cogs = sum(done, o => o.cogs || 0), costed = done.filter(o => o.cogs > 0).length;
+  const net = sum(done, o => o.total), gross = sum(done, o => o.subtotal ?? o.total), disc = sum(done, o => typeof o.discount === 'number' ? o.discount : (o.discount && o.discount.amount) || 0), cogs = sum(done, o => o.cogs || 0), costed = done.filter(o => o.cogs > 0).length;
   const group = (a, key, val) => { const g = {}; a.forEach(o => { const k = key(o); g[k] = g[k] || { n: 0, v: 0 }; g[k].n++; g[k].v += Number(val(o)) || 0; }); return Object.entries(g).sort((x, y) => y[1].v - x[1].v); };
+  const byDrv = group(done.filter(o => o.driver), o => o.driver, o => o.deliveryFee || 0), byPromo = group(done.filter(o => o.promo), o => o.promo, o => o.discount || 0);
   const byCh = group(done, chOf, o => o.total), byPay = group(done, payOf, o => o.total), byStaff = group(done.filter(o => o.source === 'pos'), o => o.staffName || '—', o => o.total);
   const itemsG = {}; done.forEach(o => (o.items || []).forEach(l => { const k = l.name; itemsG[k] = itemsG[k] || { q: 0, v: 0 }; itemsG[k].q += l.q; itemsG[k].v += l.price * l.q; }));
   const topItems = Object.entries(itemsG).sort((a, b) => b[1].v - a[1].v);
@@ -412,7 +413,7 @@ async function reports() {
       ${expBy.map(([k, x]) => `<tr><td>− ${esc(k)}</td><td class="num">${money(x.v)}</td></tr>`).join('')}<tr><td>− Expenses total</td><td class="num">${money(expTotal)}</td></tr>
       <tr><td><b>Net profit</b></td><td class="num"><b style="color:${net - cogs - expTotal < 0 ? 'var(--bad)' : '#7FE0A8'}">${net - cogs - expTotal < 0 ? '−' : ''}${money(Math.abs(net - cogs - expTotal))}</b>${net ? ` (${Math.round((net - cogs - expTotal) / net * 100)}%)` : ''}</td></tr></tbody></table>
       <p class="note">Stock bought in this period: ${money(bought)} (cash spent on ingredients; profit uses what was actually used). Expenses are entered in the Expenses tab or as paid-outs at the counter.</p></div>
-    <div class="two"><div><h3>By source</h3>${tbl(kv(byCh), ['Source', 'Sales', 'Total'])}<h3>By payment</h3>${tbl(kv(byPay), ['Method', 'Sales', 'Total'])}<h3>By cashier</h3>${tbl(kv(byStaff), ['Cashier', 'Sales', 'Total'])}</div>
+    <div class="two"><div><h3>By source</h3>${tbl(kv(byCh), ['Source', 'Sales', 'Total'])}<h3>By payment</h3>${tbl(kv(byPay), ['Method', 'Sales', 'Total'])}${byDrv.length ? `<h3>By driver</h3>${tbl(kv(byDrv), ['Driver', 'Deliveries', 'Delivery fees'])}` : ''}${byPromo.length ? `<h3>Promo codes</h3>${tbl(kv(byPromo), ['Code', 'Orders', 'Discount given'])}` : ''}<h3>By cashier</h3>${tbl(kv(byStaff), ['Cashier', 'Sales', 'Total'])}</div>
     <div><h3>Items</h3>${tbl(topItems.slice(0, 40).map(([k, x]) => `<tr><td>${esc(k)}</td><td>${x.q}</td><td>${money(x.v)}</td></tr>`).join(''), ['Item', 'Qty', 'Revenue'])}</div></div>
     <h3>Sales by hour</h3>${hours.map((v, h) => v ? `<div style="display:grid;grid-template-columns:56px minmax(0,1fr) 80px;gap:10px;align-items:center;margin:4px 0"><span>${String(h).padStart(2, '0')}:00</span><div class="bar" style="margin:0;background:var(--card)"><i style="width:${(v / hmax) * 100}%;background:var(--gold)"></i></div><span>${money(v)}</span></div>` : '').join('') || '<p class="note">No sales.</p>'}
     <h3>Shifts</h3>${tbl(shifts.map(x => { const m = x.summary || {}; const d = x.diff || {}; const bad = x.status === 'closed' && (Math.abs(d.usd || 0) >= 0.01 || (d.lbp || 0) !== 0);
@@ -434,10 +435,11 @@ function renderOrders() {
   const card = o => `<div class="order ${o.status}"><div class="row"><b>#${shortId(o.id)} · ${esc(o.name)} · ${esc(o.memberId)}</b><span class="pill ${esc(o.status)}">${esc(STATUS[o.status])}</span></div>
   <div class="flav">${o.createdAt ? o.createdAt.toDate().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : ''} · ${esc(o.mode)}${o.address ? ' · ' + esc(o.address) : ''}${/^https:\/\/maps\.google\.com\/\?q=-?[\d.]+,-?[\d.]+$/.test(o.location || '') ? ` · <a style="color:var(--gold)" href="${esc(o.location)}" target="_blank" rel="noopener">📍 Map</a>` : ''} · <a style="color:var(--gold)" href="https://wa.me/${esc(String(o.phone).replace(/\D/g, ''))}">${esc(o.phone)}</a> · <a style="color:var(--gold)" href="https://wa.me/${esc(String(o.phone).replace(/\D/g, ''))}?text=${encodeURIComponent(`Hi ${o.name}, your Crunchi order #${shortId(o.id)} is ready!`)}">Send "ready" on WhatsApp</a></div>
   <ul>${o.items.map(x => `<li>${x.q}× ${esc(x.name)}${x.detail ? ` <span class="flav">(${esc(x.detail)})</span>` : ''} — ${money(x.price * x.q)}</li>`).join('')}</ul>
+  ${o.status === 'out' ? `<div>🛵 Out with <b>${esc(o.driver || '')}</b>${o.outAt ? ' since ' + new Date(o.outAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : ''}</div>` : ''}${o.promo ? `<div><b>Promo:</b> ${esc(o.promo)} −${money(o.discount || 0)}</div>` : ''}
   ${o.notes ? `<div><b>Notes:</b> ${esc(o.notes)}</div>` : ''}${o.area ? `<div><b>Area:</b> ${esc(o.area)} · delivery ${money(o.deliveryFee || 0)}</div>` : ''}
   <div class="row"><b>Total</b><b class="p">${money(o.total)}</b></div>
   <div class="row" style="align-items:center"><span>${o.payment === 'whish' ? `<span class="pill">Whish</span>${o.whishRef ? ` ref <b>${esc(o.whishRef)}</b>` : ''}` : '<span class="pill">Cash</span>'} ${o.paid ? '<span class="pill ready">Paid</span>' : '<span class="pill">Not paid</span>'}</span><button class="btn ghost small" data-paid="${o.id}" data-v="${o.paid ? '' : '1'}">${o.paid ? 'Mark unpaid' : 'Mark paid'}</button></div>
-  <div class="acts">${o.status === 'new' ? `<button class="btn small" data-st="preparing" data-id="${o.id}">Start preparing</button>` : ''}${o.status !== 'ready' ? `<button class="btn small" data-st="ready" data-id="${o.id}">Ready</button>` : ''}<button class="btn small" data-done="${o.id}">Complete + points</button><button class="btn danger small" data-st="cancelled" data-id="${o.id}">Cancel</button></div></div>`;
+  <div class="acts">${o.status === 'new' ? `<button class="btn small" data-st="preparing" data-id="${o.id}">Start preparing</button>` : ''}${o.status !== 'ready' && o.status !== 'out' ? `<button class="btn small" data-st="ready" data-id="${o.id}">Ready</button>` : ''}<button class="btn small" data-done="${o.id}">Complete + points</button><button class="btn danger small" data-st="cancelled" data-id="${o.id}">Cancel</button></div></div>`;
   V(`<h2>Live orders</h2><p class="sub">New orders appear here with a sound while this page is open.</p><div class="pushbox" id="adminPush" style="max-width:560px"></div><div class="grid">${live.length ? live.map(card).join('') : '<div class="empty">No open orders.</div>'}</div>`);
   adminPushBox();
 }
@@ -621,6 +623,8 @@ function settings() {
     <label for="posFoot">Receipt footer</label><input id="posFoot" value="${esc((s.pos || {}).receiptFooter ?? 'Thank you! Order online & earn points.')}">
     <label class="check"><input type="checkbox" id="posCard" ${(s.pos || {}).card !== false ? 'checked' : ''}> Accept card at the counter</label>
     <label for="posDrv">Delivery orders: driver ticket</label><select id="posDrv">${[['two', 'Two separate tickets (shop + driver)'], ['one', 'One ticket with a tear-off driver copy'], ['none', 'Shop ticket only, no driver copy']].map(([k, l]) => `<option value="${k}"${((s.pos || {}).driverTicket || 'two') === k ? ' selected' : ''}>${l}</option>`).join('')}</select>
+    <label for="posLang">Receipt language</label><select id="posLang">${[['en', 'English'], ['ar', 'العربية (Arabic)'], ['both', 'English + العربية']].map(([k, l]) => `<option value="${k}"${((s.pos || {}).receiptLang || 'en') === k ? ' selected' : ''}>${l}</option>`).join('')}</select>
+    <label for="drvList">Drivers (one per line: name, phone)</label><textarea id="drvList" rows="3" placeholder="Hassan, 70 111 222"></textarea><p class="note">Saved with "Save settings". Only you and your cashiers can see this list.</p>
     <label class="check"><input type="checkbox" id="posAuto" ${(s.pos || {}).autoSoldOut ? 'checked' : ''}> Show items as sold out automatically when an ingredient in their recipe reaches 0 (only turn on once your stock is accurate)</label>`)}
   ${box('Community & registration', `<label class="check"><input type="checkbox" id="sCom" ${s.communityEnabled !== false ? 'checked' : ''}> Show the community wall</label>
     <label class="check"><input type="checkbox" id="sApprove" ${s.communityApproval !== false ? 'checked' : ''}> Customer posts need my approval before they show</label>
@@ -630,6 +634,8 @@ function settings() {
     <div class="acts"><input id="aPhone" type="tel" placeholder="Their phone number" style="flex:1"><button class="btn small" id="aAdd" type="button">Add admin</button></div>`)}
   ${box('Staff (cashiers)', `<p class="note">Cashiers can sell at the counter, give discounts up to your limit, and cancel sales in their own open shift. They can't open this admin panel. They must register in the app first.</p><div id="staffList"></div>
     <div class="acts"><input id="stPhone" type="tel" placeholder="Their phone number" style="flex:1"><input id="stName" placeholder="Name on receipts" style="flex:1"><button class="btn small" id="stAdd" type="button">Add cashier</button></div>`)}
+  ${box('Backups', `<p class="note">A full copy of your data (menu, customers, orders, stock, expenses, settings) is saved automatically every Sunday at 4 AM; the last 8 are kept. These copies live in the same database, so they protect you from mistakes. <b>Download one to your laptop every month</b> so you also have a copy outside it.</p>
+    <button class="btn small" type="button" id="bkNow">⬇ Download a backup now</button><div id="bkList" style="margin-top:10px"><div class="empty">Loading…</div></div>`)}
   ${box('App errors', `<p class="note">Problems that happened on customers' phones, the counter or this admin in the last 7 days. If something keeps repeating, send me a screenshot of it.</p><div id="errList"><div class="empty">Loading…</div></div>`)}
   ${box('Starter content', `<p class="note">Fills an empty app with the Crunchi menu (English + Arabic), builder and combos. Existing items stay.</p><button class="btn ghost small" id="seed" type="button">Load default menu</button>`)}
   </div>`);
@@ -645,9 +651,10 @@ function settings() {
       pointsPerDollar: Number(val('sRate')) || 0, rewards: parseLines(val('sRw')).map(x => ({ label: x.name, points: x.price })),
       referral: { enabled: $('#rOn').checked, referrerPoints: Number(val('rA')) || 0, newPoints: Number(val('rB')) || 0 }, postOfMonthPoints: Number(val('pom')) || 0, emailVerifyEnabled: $('#emOn').checked, emailBonusPoints: Number(val('emPts')) || 0,
       birthdayOffer: { title: val('sBt'), titleAr: val('sBtAr'), desc: val('sBd'), descAr: val('sBdAr') },
-      pos: { lbpRate: Number(val('posRate')) || 89500, roundLbp: Number(val('posRound')) || 5000, maxDiscountPct: Math.min(100, Math.max(0, Number(val('posDisc')) || 0)), changeIn: $('#posChange').value, receiptHeader: $('#posHead').value.trim(), receiptFooter: val('posFoot'), card: $('#posCard').checked, autoSoldOut: $('#posAuto').checked, driverTicket: $('#posDrv').value },
+      pos: { lbpRate: Number(val('posRate')) || 89500, roundLbp: Number(val('posRound')) || 5000, maxDiscountPct: Math.min(100, Math.max(0, Number(val('posDisc')) || 0)), changeIn: $('#posChange').value, receiptHeader: $('#posHead').value.trim(), receiptFooter: val('posFoot'), card: $('#posCard').checked, autoSoldOut: $('#posAuto').checked, driverTicket: $('#posDrv').value, receiptLang: $('#posLang').value },
       communityEnabled: $('#sCom').checked, communityApproval: $('#sApprove').checked, communityTitle: val('sCt'), communityTitleAr: val('sCtAr'), communityIntro: val('sCi'), communityIntroAr: val('sCiAr'), terms: val('sTerms'), termsAr: val('sTermsAr')
     }, { merge: true });
+    await setDoc(doc(db, 'config', 'drivers'), { list: val('drvList').split('\n').map(l => { const [n, ...p] = l.split(','); return { name: (n || '').trim().slice(0, 40), phone: p.join(',').trim().slice(0, 30) }; }).filter(d => d.name) });
     toast('Settings saved');
   };
   const loadAdmins = async () => { const list = (await getDocs(collection(db, 'admins'))).docs.map(d => ({ uid: d.id, ...d.data() })); $('#admins').innerHTML = list.map(a => `<div class="line"><div class="t"><b>${esc(a.name || '')}</b><small>${esc(a.phone || a.uid)}</small></div>${a.uid === auth.currentUser.uid ? '<span class="pill">You</span>' : `<button class="btn danger small" type="button" data-rmadmin="${esc(a.uid)}">Remove</button>`}</div>`).join(''); document.querySelectorAll('[data-rmadmin]').forEach(b => b.onclick = async e => { if (!confirmTwice(e.target)) return; await deleteDoc(doc(db, 'admins', b.dataset.rmadmin)); toast('Admin removed'); loadAdmins(); }); };
@@ -666,6 +673,14 @@ function settings() {
     } catch (err) { $('#errList').innerHTML = `<p class="note">${esc(errMsg(err))}</p>`; }
   };
   loadErrs();
+  getDoc(doc(db, 'config', 'drivers')).then(d => { if ($('#drvList')) $('#drvList').value = ((d.exists() && d.data().list) || []).map(x => x.name + (x.phone ? ', ' + x.phone : '')).join('\n'); }).catch(() => {});
+  const saveBk = (data, at) => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(data)], { type: 'application/json' })); a.download = `crunchi-backup-${new Date(at).toISOString().slice(0, 10)}.json`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); };
+  const loadBk = async () => { try { const l = await rpc('admin_backup_list');
+      $('#bkList').innerHTML = l.length ? l.map(b => `<div class="line"><div class="t"><b>${new Date(b.at).toLocaleString()}</b><small>${b.kind === 'auto' ? 'Weekly' : 'Manual'} · ${Math.max(1, Math.round(b.bytes / 1024))} KB</small></div><button class="btn ghost small" type="button" data-bk="${b.id}">⬇ Download</button></div>`).join('') : '<p class="note">No backups yet. The first weekly one runs on Sunday.</p>';
+    } catch (err) { $('#bkList').innerHTML = `<p class="note">${esc(errMsg(err))}</p>`; } };
+  loadBk();
+  $('#bkNow').onclick = async e => { e.target.disabled = true; try { const d = await rpc('admin_backup_get', { p_id: null }); saveBk(d, Date.now()); toast('Backup downloaded'); loadBk(); } catch (err) { toast(errMsg(err)); } e.target.disabled = false; };
+  $('#bkList').onclick = async e => { const b = e.target.closest('[data-bk]'); if (!b) return; b.disabled = true; try { const d = await rpc('admin_backup_get', { p_id: Number(b.dataset.bk) }); saveBk(d, d.takenAt || Date.now()); } catch (err) { toast(errMsg(err)); } b.disabled = false; };
   $('#staffList').onclick = async e => { const b = e.target.closest('[data-staff]'); if (!b) return; await updateDoc(doc(db, 'staff', b.dataset.staff), { active: b.dataset.on === '1' }); loadStaff(); };
   $('#stAdd').onclick = async () => {
     try { const p = normPhone(val('stPhone')); const c = (await getDocs(query(collection(db, 'customers'), where('phone', '==', p)))).docs[0];
@@ -691,7 +706,7 @@ function settings() {
 }
 
 /* ---------- community ---------- */
-let comFilter = 'pending', officialPhoto = '';
+let comFilter = location.hash === '#reviews' ? 'reviews' : 'pending', officialPhoto = '';
 async function community() {
   if (comFilter === 'reviews') return reviews();
   const list = comFilter === 'pending' ? pendingPosts : posts.filter(p => p.status === comFilter);
@@ -751,4 +766,60 @@ async function reviews() {
   <div class="two"><div>${list.map(r => `<div class="line"><div class="t"><b>${esc(r.name)} · ${esc(r.memberId)}</b> ${stars(r.rating)}<small>Order #${shortId(r.orderId)} · ${r.createdAt ? ago(r.createdAt.toDate()) : ''}</small>${r.text ? `<div style="white-space:pre-line">${esc(r.text)}</div>` : ''}</div></div>`).join('') || '<div class="empty">No reviews yet. Customers are asked after an order is completed.</div>'}</div>
   <div><div class="stat">Average rating<b>${avg ? avg.toFixed(1) : '—'} / 5</b>${list.length} reviews</div>${dist.map(([n, c]) => `<div style="display:grid;grid-template-columns:40px minmax(0,1fr) 30px;gap:8px;align-items:center;margin:6px 0"><span>${n}★</span><div class="bar" style="margin:0;background:var(--card)"><i style="width:${list.length ? (c / list.length) * 100 : 0}%;background:var(--gold)"></i></div><span>${c}</span></div>`).join('')}</div></div>`);
   document.querySelectorAll('[data-cf]').forEach(b => b.onclick = () => { comFilter = b.dataset.cf; community(); });
+}
+
+/* ---------- promotions: promo codes, win-back message, rating requests ---------- */
+async function promos() {
+  V('<h2>Promotions</h2><div class="empty">Loading…</div>');
+  const [ps, wb, rt] = await Promise.all([getDocs(collection(db, 'promos')), getDoc(doc(db, 'config', 'winback')), getDoc(doc(db, 'config', 'ratings'))]);
+  if (tab !== 'promos') return;
+  const list = ps.docs.map(d => ({ id: d.id, ...d.data() })).sort((a, b) => a.id.localeCompare(b.id));
+  const w = wb.exists() ? wb.data() : {}, r = rt.exists() ? rt.data() : {};
+  const used = {}; try { (await getDocs(query(collection(db, 'orders'), where('promo', 'in', list.map(p => p.id).slice(0, 30))))).docs.forEach(d => { const o = d.data(); if (o.status !== 'cancelled') used[o.promo] = (used[o.promo] || 0) + 1; }); } catch (e) {}
+  if (tab !== 'promos') return;
+  const desc = p => `${p.type === 'amount' ? money(p.value) : p.value + '%'} off${p.minOrder ? ` · min ${money(p.minOrder)}` : ''}${p.expires ? ` · until ${esc(p.expires)}` : ''}${p.maxUses ? ` · max ${p.maxUses} uses` : ''} · ${Number(p.perCustomer ?? 1) ? `${p.perCustomer ?? 1}× per customer` : 'unlimited per customer'}`;
+  V(`<h2>Promotions</h2><p class="sub">Codes customers type at checkout in the app. The discount is checked and calculated by the server, so it can't be faked. Codes are private: only you see this list.</p>
+    <div class="grid" style="margin:12px 0">${list.map(p => `<div class="card"><div class="row"><b style="font-size:20px" dir="ltr">${esc(p.id)}</b><span class="pill ${p.active === false ? 'cancelled' : 'ready'}">${p.active === false ? 'Off' : 'On'}</span></div>
+      <div class="flav">${desc(p)}</div><div class="flav">Used ${used[p.id] || 0} time(s)</div>${p.note ? `<div class="flav">📝 ${esc(p.note)}</div>` : ''}
+      <div class="acts"><button class="btn ghost small" type="button" data-pe="${esc(p.id)}">Edit</button><button class="btn ghost small" type="button" data-pt="${esc(p.id)}">${p.active === false ? 'Turn on' : 'Turn off'}</button><button class="btn ghost small" type="button" data-px="${esc(p.id)}">Delete</button></div></div>`).join('') || '<div class="empty">No codes yet.</div>'}</div>
+    <button class="btn" type="button" id="pNew">+ New promo code</button>
+    <h3 style="margin-top:28px">💛 "We miss you" message</h3><div class="card" style="max-width:640px">
+      <p class="note">Sent automatically every day at 3 PM to customers who ordered before but not in the last X days (each person at most once every X days). It arrives as a phone notification and in the app's bell.</p>
+      <label class="check"><input type="checkbox" id="wbOn" ${w.enabled ? 'checked' : ''}> Turn on</label>
+      <div class="two"><div><label for="wbDays">Days without an order</label><input id="wbDays" type="number" min="7" value="${esc(String(w.days ?? 30))}"></div><div><label for="wbCode">Promo code to include (optional)</label><input id="wbCode" dir="ltr" value="${esc(w.code || '')}" placeholder="MISSYOU10" style="text-transform:uppercase"></div></div>
+      <div class="two"><div><label for="wbT">Title (English)</label><input id="wbT" maxlength="60" value="${esc(w.title || 'We miss you! 💛')}"></div><div><label for="wbTa">Title (Arabic)</label><input id="wbTa" dir="rtl" maxlength="60" value="${esc(w.titleAr || 'اشتقنالك! 💛')}"></div></div>
+      <div class="two"><div><label for="wbB">Message (English)</label><textarea id="wbB" rows="2" maxlength="160">${esc(w.body || 'Come back for something sweet.')}</textarea></div><div><label for="wbBa">Message (Arabic)</label><textarea id="wbBa" dir="rtl" rows="2" maxlength="160">${esc(w.bodyAr || 'تعال لشي حلو.')}</textarea></div></div>
+      <p class="note" id="wbHint"></p><button class="btn small" type="button" id="wbSave">Save</button></div>
+    <h3 style="margin-top:28px">⭐ Rating requests</h3><div class="card" style="max-width:640px">
+      <p class="note">After an order is completed, the customer gets "How was your order?" and rates it in the app. Requests are only sent between 10 AM and 11 PM; late orders are asked the next morning. Ratings of 3 stars or less alert you. Read them in Community → Order reviews.</p>
+      <label class="check"><input type="checkbox" id="rtOn" ${r.enabled !== false ? 'checked' : ''}> Turn on</label>
+      <label for="rtDelay">Minutes after the order is completed</label><input id="rtDelay" type="number" min="10" max="600" value="${esc(String(r.delayMin ?? 60))}" style="max-width:160px">
+      <div><button class="btn small" type="button" id="rtSave" style="margin-top:10px">Save</button></div></div>`);
+  const wbHint = () => { const c = val('wbCode').toUpperCase(); $('#wbHint').innerHTML = c && !list.find(p => p.id === c) ? `⚠ There's no promo code <b>${esc(c)}</b> yet. Create it above, or customers will get an invalid code.` : ''; };
+  $('#wbCode').oninput = wbHint; wbHint();
+  $('#wbSave').onclick = async () => { await setDoc(doc(db, 'config', 'winback'), { enabled: $('#wbOn').checked, days: Math.max(7, Number(val('wbDays')) || 30), code: val('wbCode').toUpperCase(), title: val('wbT'), titleAr: val('wbTa'), body: val('wbB'), bodyAr: val('wbBa') }); toast('Saved'); };
+  $('#rtSave').onclick = async () => { await setDoc(doc(db, 'config', 'ratings'), { enabled: $('#rtOn').checked, delayMin: Math.min(600, Math.max(10, Number(val('rtDelay')) || 60)) }); toast('Saved'); };
+  $('#pNew').onclick = () => promoSheet(null);
+  $('#view').querySelectorAll('[data-pe]').forEach(b => { b.onclick = () => promoSheet(list.find(p => p.id === b.dataset.pe)); });
+  $('#view').querySelectorAll('[data-pt]').forEach(b => { b.onclick = async () => { const p = list.find(x => x.id === b.dataset.pt); await updateDoc(doc(db, 'promos', p.id), { active: p.active === false }); promos(); }; });
+  $('#view').querySelectorAll('[data-px]').forEach(b => { b.onclick = async () => { if (!confirmTwice(b)) return; await deleteDoc(doc(db, 'promos', b.dataset.px)); promos(); }; });
+}
+function promoSheet(p) {
+  const x = p || { type: 'pct', value: 10, minOrder: 0, maxUses: 0, perCustomer: 1, expires: '', active: true, note: '' };
+  openSheet(head(p ? 'Edit code' : 'New promo code') + `<label for="pcId">Code (letters and numbers)</label><input id="pcId" dir="ltr" maxlength="20" value="${esc(p ? p.id : '')}" ${p ? 'disabled' : ''} style="text-transform:uppercase" placeholder="SUMMER10">
+    <div class="two"><div><label for="pcType">Type</label><select id="pcType"><option value="pct"${x.type !== 'amount' ? ' selected' : ''}>% off the order</option><option value="amount"${x.type === 'amount' ? ' selected' : ''}>$ off the order</option></select></div>
+      <div><label for="pcVal">Value</label><input id="pcVal" type="number" min="0" step="any" value="${esc(String(x.value))}"></div></div>
+    <div class="two"><div><label for="pcMin">Minimum order ($, 0 = none)</label><input id="pcMin" type="number" min="0" step="any" value="${esc(String(x.minOrder || 0))}"></div><div><label for="pcExp">Last day (empty = no end)</label><input id="pcExp" type="date" value="${esc(x.expires || '')}"></div></div>
+    <div class="two"><div><label for="pcMax">Total uses allowed (0 = unlimited)</label><input id="pcMax" type="number" min="0" value="${esc(String(x.maxUses || 0))}"></div><div><label for="pcPer">Uses per customer (0 = unlimited)</label><input id="pcPer" type="number" min="0" value="${esc(String(x.perCustomer ?? 1))}"></div></div>
+    <label for="pcNote">Note for you (where you posted it…)</label><input id="pcNote" maxlength="100" value="${esc(x.note || '')}">
+    <p class="note">The discount applies to the items, not the delivery fee. Points are earned on the amount after the discount.</p>
+    <button class="btn" type="button" id="pcSave" style="margin-top:8px">Save</button>`);
+  $('#pcSave').onclick = async () => {
+    const id = (p ? p.id : val('pcId')).toUpperCase().replace(/[^A-Z0-9]/g, '');
+    if (id.length < 3) return toast('Code needs at least 3 letters/numbers'); const v = Number(val('pcVal'));
+    if (!(v > 0) || ($('#pcType').value === 'pct' && v > 100)) return toast('Enter a valid value');
+    if (!p && (await getDoc(doc(db, 'promos', id))).exists()) return toast('This code already exists');
+    await setDoc(doc(db, 'promos', id), { type: $('#pcType').value, value: v, minOrder: Number(val('pcMin')) || 0, expires: val('pcExp'), maxUses: Math.max(0, parseInt(val('pcMax')) || 0), perCustomer: Math.max(0, parseInt(val('pcPer')) || 0), note: val('pcNote'), active: p ? p.active !== false : true });
+    $('#sheet').classList.remove('on'); toast('Saved'); promos();
+  };
 }
