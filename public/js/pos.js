@@ -509,7 +509,7 @@ function orderTicketHTML(o) {
   const addr = `${L('Name', esc(o.name || ''))}${o.phone ? L('Phone', esc(o.phone)) : ''}${dlv ? `${L('Area', esc(o.area || ''))}<div>Address: ${esc(o.address || '')}</div>` : ''}`;
   // 1) customer receipt: same look as a counter receipt, marked DELIVERY / PICKUP with the details
   const receipt = `<div class="c"><h1>${esc(site.shopName || 'Crunchi')}</h1>${(pa.receiptHeader || '').split('\n').filter(Boolean).map(x => `<div>${esc(x)}</div>`).join('')}
-      <div class="bigp" style="font-size:18px;margin-top:4px">${dlv ? '🛵 DELIVERY ORDER' : o.mode === 'Pickup' ? '🕒 PICKUP ORDER' : 'ORDER'}</div></div><hr>
+      <div class="bigp" style="font-size:18px;margin-top:4px">${dlv ? 'DELIVERY ORDER' : o.mode === 'Pickup' ? 'PICKUP ORDER' : 'ORDER'}</div></div><hr>
     ${L('Order', '#' + no)}${L('Date', nowStr(at))}${L('Order via', esc(via))}${o.takenBy ? L('Taken by', esc(o.takenBy)) : ''}${o.memberId ? L('Member', esc(o.memberId)) : ''}<hr>
     <div class="bigp" style="font-size:13px">${dlv ? 'DELIVER TO' : 'CUSTOMER'}</div>${addr}<hr>
     ${items}<hr>
@@ -524,7 +524,7 @@ function orderTicketHTML(o) {
   const mode = pa.driverTicket || 'two';
   if (mode === 'none') return receipt;
   return receipt + `${mode === 'two' ? '<div class="pgcut"></div>' : '<div class="c">- - - - - - ✂ DRIVER COPY - - - - - -</div><br>'}
-    <div class="c"><div class="bigp">DRIVER TICKET</div><div class="bigp" style="font-size:20px">🛵 #${no}</div></div><hr>
+    <div class="c"><div class="bigp">DRIVER TICKET</div><div class="bigp" style="font-size:20px">#${no}</div></div><hr>
     <div class="bigp" style="font-size:14px">${esc(o.name || '')}</div>${o.phone ? `<div class="bigp" style="font-size:16px">📞 ${esc(o.phone)}</div>` : ''}<hr>
     <div class="bigp">${esc(o.area || '')}</div><div style="font-size:14px;font-weight:700">${esc(o.address || '')}</div>
     <div class="c" style="margin-top:4px"><span data-qr="${esc(mapQ)}"></span><div>Scan for location${o.location ? '' : ' (from address)'}</div></div><hr>
