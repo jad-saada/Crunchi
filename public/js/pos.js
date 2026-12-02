@@ -18,7 +18,9 @@ const nowStr = ms => new Date(ms || Date.now()).toLocaleString('en-GB', { day: '
 
 /* ---------- state ---------- */
 let user = null, me = null, shift = null, site = DEFAULT_SITE, builder = DEFAULT_BUILDER, items = [], offers = [], tab = null;
-let tk = { lines: [], customer: null, redeem: null, discount: null, note: '' }, soldMode = false;
+let tk = { lines: [], customer: null, redeem: null, discount: null, note: '', channel: 'walkin' }, soldMode = false;
+const CHANNELS = [['walkin', '🚶 Walk-in'], ['whatsapp', '💬 WhatsApp'], ['phone', '📞 Phone'], ['instagram', '📸 Instagram']];
+const chLabel = k => (CHANNELS.find(c => c[0] === k) || CHANNELS[0])[1];
 let queue = LS.get(K.queue, []), failed = LS.get(K.failed, []), prefs = LS.get(K.prefs, { autoPrint: true });
 let online = navigator.onLine;
 const pos = () => site.pos || {};
@@ -190,6 +192,10 @@ function renderTicket() {
   $('#memberBox').innerHTML = c
     ? `<div class="memb">⭐ <span><b>${esc(c.name)}</b> · ${esc(c.memberId)}<br><small>${c.offline ? `offline · ~${c.points} pts as of ${new Date(c.asOf).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}` : `${c.points} pts`}${tk.redeem ? ` · redeeming ${tk.redeem.points}` : ''}</small></span>${!c.offline && (site.rewards || []).some(r => r.points <= c.points) && !tk.redeem ? '<button class="btn ghost small" type="button" id="rwBtn">🎁 Reward</button>' : ''}<button class="btn ghost small x" type="button" id="mClear" aria-label="Remove member">✕</button></div>`
     : `<label for="mq" style="margin:0 0 4px;font-weight:700">⭐ Customer ID (for points)</label><form class="mrow" id="mForm"><input id="mq" placeholder="e.g. CR-00042 or phone" autocomplete="off" inputmode="text" style="font-size:17px;padding:12px"><button class="btn small" type="submit">Find</button></form>`;
+  const dup = c && onlineOrders.find(o => o.uid && o.uid === c.uid);
+  $('#srcBox').innerHTML = `<div class="chips2" style="margin:0;gap:6px">${CHANNELS.map(([k, l]) => `<button type="button" class="chip" data-ch="${k}" aria-pressed="${tk.channel === k}" style="padding:7px 10px;font-size:13px">${l}</button>`).join('')}</div>
+    ${tk.channel === 'whatsapp' ? `<div class="sub" style="margin:6px 0 0;font-size:13px">If the WhatsApp message starts with <b>“New order #…”</b>, it came from the app and is already in 🛎 Online. Don't enter it again:</div><form class="mrow" id="waFind" style="margin-top:6px"><input id="waNo" placeholder="Order # e.g. A1B2C" autocomplete="off" style="padding:8px"><button class="btn ghost small" type="submit">Open</button></form>` : ''}
+    ${dup ? `<div class="warn" style="margin:6px 0 0">⚠ <b>${esc(c.name)}</b> already has an app order <b>#${esc(dup.id.slice(-5).toUpperCase())}</b> (${money(dup.total)}, ${esc(ST[dup.status] || dup.status)}). Don't enter it twice. <button class="btn ghost small" type="button" id="dupOpen">Open it</button></div>` : ''}`;
   $('#lines').innerHTML = tk.lines.length ? tk.lines.map((l, i) => `<div class="ln"><div><b>${esc(l.name)}</b>${l.detail ? `<small>${esc(l.detail)}</small>` : ''}${tk.note && i === 0 ? '' : ''}</div>
     <div class="qty">${l.reward ? '<span>1</span>' : `<button type="button" data-dec="${i}" aria-label="Less">−</button><span>${l.q}</span><button type="button" data-inc="${i}" aria-label="More">+</button>`}</div><b>${l.reward ? 'FREE' : money(l.price * l.q)}</b></div>`).join('')
     + (tk.note ? `<div class="sub" style="margin-top:6px">📝 ${esc(tk.note)}</div>` : '')
@@ -203,6 +209,15 @@ function renderTicket() {
   $('#payWhish').hidden = !(site.payments || {}).whish && !(site.pos || {}).whish;
   $('#payCard').hidden = pos().card === false;
 }
+$('#srcBox').addEventListener('click', e => {
+  const b = e.target.closest('[data-ch]'); if (b) { tk.channel = b.dataset.ch; renderTicket(); if (tk.channel === 'whatsapp') setTimeout(() => $('#waNo') && $('#waNo').focus(), 30); return; }
+  if (e.target.id === 'dupOpen') onlinePanel();
+});
+$('#srcBox').addEventListener('submit', e => {
+  if (e.target.id !== 'waFind') return; e.preventDefault(); const q = $('#waNo').value.replace(/[^a-z0-9]/gi, '').toUpperCase().slice(-5); if (!q) return;
+  const o = onlineOrders.find(x => x.id.slice(-5).toUpperCase() === q);
+  if (o) { toast(`Found #${q} · ${o.name} · already in Online orders`); onlinePanel(); } else toast(`No open app order #${q}. It may already be completed; check Sales or Admin → Orders.`);
+});
 $('#lines').addEventListener('click', e => {
   const inc = e.target.closest('[data-inc]'), dec = e.target.closest('[data-dec]');
   if (inc) { const l = tk.lines[+inc.dataset.inc]; l.q = Math.min(99, l.q + 1); }
@@ -211,7 +226,7 @@ $('#lines').addEventListener('click', e => {
 });
 $('#clearBtn').addEventListener('click', () => { if (!tk.lines.length && !tk.customer) return; if (confirmClear()) { resetTicket(); } });
 const confirmClear = () => window.confirm('Clear this sale?');
-function resetTicket() { tk = { lines: [], customer: null, redeem: null, discount: null, note: '' }; renderTicket(); }
+function resetTicket() { tk = { lines: [], customer: null, redeem: null, discount: null, note: '', channel: 'walkin' }; renderTicket(); }
 
 // member: online lookup, or the saved list when offline (phones stored only as SHA-256 hashes)
 async function refreshMembers() { if (!online || !me || !me.staff) return; try { const l = await rpc('pos_member_list'); LS.set(K.members, { at: Date.now(), list: l }); } catch (e) {} }
@@ -334,7 +349,7 @@ async function complete(payment) {
   if (busy) return; busy = true;
   const sale = { id: uuid(), shiftId: shift.id, at: Date.now(), items: tk.lines.map(l => ({ name: l.name, nameAr: l.nameAr || '', detail: l.detail || '', price: r2(l.price), q: l.q, ref: l.ref || null })),
     discount: tk.discount ? { type: tk.discount.type, value: tk.discount.value, reason: tk.discount.reason } : null,
-    customerUid: tk.customer ? tk.customer.uid : '', redeem: tk.redeem, payment, note: tk.note };
+    customerUid: tk.customer ? tk.customer.uid : '', redeem: tk.redeem, payment, note: tk.note, channel: tk.channel };
   const view = { ...sale, subtotal: subtotal(), discountAmt: discAmt(), total: total(), staffName: me.name, customer: tk.customer };
   let res = null;
   try { res = await rpc('pos_sale', { p: sale }); markOnline(true); }
@@ -364,7 +379,7 @@ function watchOnline() {
   onlineUnsub = onSnapshot(query(collection(db, 'orders'), where('status', 'in', ['new', 'preparing', 'ready'])), snap => {
     const list = snap.docs.map(d => ({ id: d.id, ...d.data() })).filter(o => o.source !== 'pos').sort((a, b) => (a.createdAt ? a.createdAt.toMillis() : 0) - (b.createdAt ? b.createdAt.toMillis() : 0));
     const fresh = online0 ? list.filter(o => o.status === 'new' && !online0.has(o.id)) : [];
-    online0 = new Set(list.map(o => o.id)); onlineOrders = list; renderOnlineBtn();
+    online0 = new Set(list.map(o => o.id)); onlineOrders = list; renderOnlineBtn(); if (!$('#sReg').hidden) renderTicket();
     if (fresh.length) {
       ring(); clearInterval(alarm); alarm = setInterval(() => { if (onlineOrders.some(o => o.status === 'new')) ring(); else clearInterval(alarm); }, 20000);
       const o = fresh[fresh.length - 1];
@@ -440,7 +455,7 @@ function receiptHTML(r) {
   const p = r.payment || {}, pa = pos(), L = (a, b) => `<div class="r"><span>${a}</span><span>${b}</span></div>`;
   const disc = r.discountAmt ?? (r.discount && r.discount.amount) ?? 0;
   return `<div class="c"><h1>${esc(site.shopName || 'Crunchi')}</h1>${(pa.receiptHeader || '').split('\n').filter(Boolean).map(x => `<div>${esc(x)}</div>`).join('')}</div><hr>
-    ${L('Receipt', esc(r.receiptNo))}${L('Date', nowStr(r.at))}${L('Cashier', esc(r.staffName || ''))}${r.customer ? L('Member', esc(r.customer.memberId || r.customer.name || '')) : ''}<hr>
+    ${L('Receipt', esc(r.receiptNo))}${L('Date', nowStr(r.at))}${L('Cashier', esc(r.staffName || ''))}${r.channel && r.channel !== 'walkin' ? L('Order via', chLabel(r.channel).replace(/^\S+ /, '')) : ''}${r.customer ? L('Member', esc(r.customer.memberId || r.customer.name || '')) : ''}<hr>
     ${r.items.map(l => `<div>${l.q} x ${esc(l.name)}</div>${l.detail ? `<div style="padding-left:10px">${esc(l.detail)}</div>` : ''}<div class="r"><span></span><span>${l.price ? money(l.price * l.q) : 'FREE'}</span></div>`).join('')}<hr>
     ${L('Subtotal', money(r.subtotal))}${disc ? L('Discount', '-' + money(disc)) : ''}<div class="r bigp"><span>TOTAL</span><span>${money(r.total)}</span></div>
     ${L('', fmtL(Math.ceil((r.total * (p.rate || rate())) / roundL()) * roundL()))}${L('Rate', (p.rate || rate()).toLocaleString('en-US'))}<hr>
@@ -461,7 +476,7 @@ async function salesPanel() {
   let list = [];
   try { list = (await getDocs(query(collection(db, 'orders'), where('shiftId', '==', shift.id)))).docs.map(d => ({ id: d.id, ...d.data() })).sort((a, b) => (b.createdAt ? b.createdAt.toMillis() : 0) - (a.createdAt ? a.createdAt.toMillis() : 0)); }
   catch (e) { /* offline: show the queue only */ }
-  const row = (o, extra) => `<div class="ln"><div><b>${esc(o.receiptNo || 'Waiting to sync')}</b> · ${money(o.total ?? r2(o.items.reduce((t, l) => t + l.price * l.q, 0)))} · ${esc((o.payment || {}).method || '')}${o.name && o.name !== 'Walk-in' ? ' · ⭐ ' + esc(o.name) : ''}
+  const row = (o, extra) => `<div class="ln"><div><b>${esc(o.receiptNo || 'Waiting to sync')}</b> · ${money(o.total ?? r2(o.items.reduce((t, l) => t + l.price * l.q, 0)))} · ${esc((o.payment || {}).method || '')}${o.channel && o.channel !== 'walkin' ? ' · ' + chLabel(o.channel) : ''}${o.name && o.name !== 'Walk-in' ? ' · ⭐ ' + esc(o.name) : ''}
     <small>${o.createdAt ? nowStr(o.createdAt.toMillis()) : nowStr(o.at)} · ${o.items.map(l => l.q + '× ' + esc(l.name)).join(', ')}${o.status === 'cancelled' ? ` · <b style="color:var(--bad)">CANCELLED</b> (${esc((o.void || {}).reason || '')})` : ''}</small></div><div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end">${extra}</div></div>`;
   $('#mbox').innerHTML = `<div style="display:flex;justify-content:space-between;align-items:center"><h3>Sales this shift</h3><button class="btn ghost small" type="button" data-close>Close</button></div>
     ${failed.length ? `<div class="warn"><b>${failed.length} offline sale(s) could not be saved.</b> Show this to the owner.${failed.map((f, i) => `<div style="margin-top:6px">${f.sale.kind ? esc(f.sale.kind) : money(r2(f.sale.items.reduce((t, l) => t + l.price * l.q, 0)))} · ${nowStr(f.sale.at)} · ${esc(f.error)} <button class="btn ghost small" type="button" data-fretry="${i}">Retry</button></div>`).join('')}</div>` : ''}

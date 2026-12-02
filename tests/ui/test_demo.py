@@ -82,6 +82,23 @@ def t_online_order_flow(ctx, pg):
     cust.close()
 
 
+def t_order_source_and_double_entry(ctx, pg):
+    cust = ctx.new_page(); cust.goto(B + '?demo'); cust.wait_for_timeout(800)
+    cust.evaluate("""()=>{const s=JSON.parse(localStorage.getItem('crunchiDemoDB5')); s.cols.orders['webordAB12C']={uid:'memb1',name:'Rami',memberId:'CR-00042',mode:'Pickup',status:'new',payment:'cash',paid:false,subtotal:9,total:9,
+      items:[{name:'Mojito',price:4.5,q:2}],createdAt:{_ts:Date.now()}}; localStorage.setItem('crunchiDemoDB5',JSON.stringify(s));}""")
+    pg.wait_for_timeout(1500); cust.close()
+    if pg.is_visible('#orderAlert'): pg.click('#orderAlert'); pg.click('#mbox [data-close]')
+    pg.click('[data-ch="whatsapp"]'); pg.fill('#waNo', 'ab12c'); pg.press('#waNo', 'Enter'); pg.wait_for_timeout(400)
+    assert pg.is_visible('#mbox [data-online]'), 'WhatsApp order number opens the existing app order'
+    pg.click('#mbox [data-close]')
+    pg.fill('#mq', '42'); pg.press('#mq', 'Enter'); pg.wait_for_timeout(400)
+    assert 'already has an app order' in pg.inner_text('#srcBox'), 'double-entry warning'
+    add_item(pg); pg.click('#payCard'); pg.click('#pOk'); pg.wait_for_timeout(500); pg.click('#mbox [data-close]')
+    chans = [o.get('channel') for o in pg.evaluate(DB)['orders'].values() if o.get('source') == 'pos']
+    assert 'whatsapp' in chans, f'sale saved with source WhatsApp: {chans}'
+    assert pg.evaluate("document.querySelector('[data-ch=walkin]').getAttribute('aria-pressed')") == 'true', 'source resets to walk-in'
+
+
 def t_cash_up(pg):
     pg.click('#shiftBtn'); pg.wait_for_timeout(600)
     txt = pg.inner_text('#mbox')
@@ -107,7 +124,7 @@ def main():
         ctx.add_init_script("window.__prints=[]; window.print=()=>{ window.__prints.push(document.getElementById('receipt').innerText); };")
         pg = owner_with_shift(ctx)
         tests = [('counter sale, points, change', lambda: t_counter_sale_points_and_change(pg)), ('underpaid cash blocked', lambda: t_underpaid_blocked(pg)),
-                 ('offline then sync', lambda: t_offline_then_sync(pg)), ('online order flow', lambda: t_online_order_flow(ctx, pg)),
+                 ('offline then sync', lambda: t_offline_then_sync(pg)), ('online order flow', lambda: t_online_order_flow(ctx, pg)), ('order source + double-entry guard', lambda: t_order_source_and_double_entry(ctx, pg)),
                  ('cash-up + Z report', lambda: t_cash_up(pg)), ('admin screens load', lambda: t_admin_screens(ctx))]
         for name, fn in tests:
             try: fn(); print('PASS', name)

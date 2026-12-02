@@ -75,7 +75,11 @@ try { if ('serviceWorker' in navigator && location.protocol === 'https:') naviga
 
 /* ---------- dashboard ---------- */
 /* Sales dashboard: live KPIs vs previous period, trend, channel, payment, top items, open shifts. Colors validated (dataviz) on #0E3B2C. */
-const C1 = '#C2930C', C2 = '#4F95DD', C3 = '#D06A97', CPREV = '#9FB5AA';
+const C1 = '#C2930C', C2 = '#4F95DD', C3 = '#D06A97', C4 = '#9B7FD1', C5 = '#3FA58A', CPREV = '#9FB5AA';
+// Where an order came from. Counter sales carry a channel; everything else is the app. Colours validated (incl. colour-blind) on #0E3B2C, always shown with a label.
+const CH_NAMES = { walkin: 'Walk-in', whatsapp: 'WhatsApp', phone: 'Phone', instagram: 'Instagram' };
+const chOf = o => (o.source === 'pos' ? CH_NAMES[o.channel] || 'Walk-in' : 'App');
+const CH_COL = { 'Walk-in': C1, App: C2, WhatsApp: C3, Phone: C4, Instagram: C5 };
 let dashP = 'today', dashTimer = null, dashBusy = false;
 const PERIODS = [['today', 'Today'], ['yesterday', 'Yesterday'], ['7', 'Last 7 days'], ['30', 'Last 30 days'], ['month', 'This month']];
 function dashRange() {
@@ -147,7 +151,7 @@ async function dash() {
       ${costed ? kpi('Gross profit', money(sales - cogs), delta(sales - cogs, pSales - pCogs)) : kpi('In progress', pending.length, '<small class="note" style="display:block;margin:4px 0 0">app orders not completed yet</small>')}</div>
       ${pending.length && costed ? `<p class="note">${pending.length} app order(s) still in progress are not counted yet.</p>` : ''}
       <div class="card" style="margin-top:16px;padding:16px"><div class="row" style="align-items:center;flex-wrap:wrap;gap:8px"><h3 style="margin:0">Sales ${R.hourly ? 'by hour' : 'by day'}</h3>${legend}</div>${trend}</div>
-      <div class="two" style="margin-top:16px"><div class="card" style="padding:16px"><h3 style="margin-top:0">Where sales come from</h3>${hbars([{ k: 'Counter', v: counterT, c: C1 }, { k: 'App', v: appT, c: C2 }].filter(r => r.v || sales === 0), C1, r => `${money(r.v)} · ${sales ? Math.round((r.v / sales) * 100) : 0}%`)}
+      <div class="two" style="margin-top:16px"><div class="card" style="padding:16px"><h3 style="margin-top:0">Where sales come from</h3>${hbars(Object.entries(cur.reduce((g, o) => { const k = chOf(o); g[k] = (g[k] || 0) + (Number(o.total) || 0); return g; }, {})).sort((a, b) => b[1] - a[1]).map(([k, v]) => ({ k, v, c: CH_COL[k] || C1 })), C1, r => `${money(r.v)} · ${sales ? Math.round((r.v / sales) * 100) : 0}%`)}
         <h3>Payment</h3>${hbars(Object.entries(payG).sort((a, b) => b[1] - a[1]).map(([k, v]) => ({ k: k[0].toUpperCase() + k.slice(1), v, c: PAYC[k] || C3 })), C1, r => money(r.v))}</div>
       <div class="card" style="padding:16px"><h3 style="margin-top:0">Top items</h3>${hbars(topItems, C1, r => `${money(r.v)} · ${r.q}×`)}</div></div>
       <div class="card" style="margin-top:16px;padding:16px"><h3 style="margin-top:0">Counter right now</h3>${shiftsHtml}</div>
@@ -389,7 +393,7 @@ async function reports() {
   const sum = (a, f) => a.reduce((t, o) => t + (Number(f(o)) || 0), 0);
   const net = sum(done, o => o.total), gross = sum(done, o => o.subtotal ?? o.total), disc = sum(done, o => (o.discount && o.discount.amount) || 0), cogs = sum(done, o => o.cogs || 0), costed = done.filter(o => o.cogs > 0).length;
   const group = (a, key, val) => { const g = {}; a.forEach(o => { const k = key(o); g[k] = g[k] || { n: 0, v: 0 }; g[k].n++; g[k].v += Number(val(o)) || 0; }); return Object.entries(g).sort((x, y) => y[1].v - x[1].v); };
-  const byCh = group(done, o => (o.source === 'pos' ? 'Counter' : 'App'), o => o.total), byPay = group(done, payOf, o => o.total), byStaff = group(done.filter(o => o.source === 'pos'), o => o.staffName || '—', o => o.total);
+  const byCh = group(done, chOf, o => o.total), byPay = group(done, payOf, o => o.total), byStaff = group(done.filter(o => o.source === 'pos'), o => o.staffName || '—', o => o.total);
   const itemsG = {}; done.forEach(o => (o.items || []).forEach(l => { const k = l.name; itemsG[k] = itemsG[k] || { q: 0, v: 0 }; itemsG[k].q += l.q; itemsG[k].v += l.price * l.q; }));
   const topItems = Object.entries(itemsG).sort((a, b) => b[1].v - a[1].v);
   const lastDay = iso(new Date(to.getTime() - 1)), exps = ex.docs.map(d => d.data()).filter(e => e.date <= lastDay);
@@ -408,7 +412,7 @@ async function reports() {
       ${expBy.map(([k, x]) => `<tr><td>− ${esc(k)}</td><td class="num">${money(x.v)}</td></tr>`).join('')}<tr><td>− Expenses total</td><td class="num">${money(expTotal)}</td></tr>
       <tr><td><b>Net profit</b></td><td class="num"><b style="color:${net - cogs - expTotal < 0 ? 'var(--bad)' : '#7FE0A8'}">${net - cogs - expTotal < 0 ? '−' : ''}${money(Math.abs(net - cogs - expTotal))}</b>${net ? ` (${Math.round((net - cogs - expTotal) / net * 100)}%)` : ''}</td></tr></tbody></table>
       <p class="note">Stock bought in this period: ${money(bought)} (cash spent on ingredients; profit uses what was actually used). Expenses are entered in the Expenses tab or as paid-outs at the counter.</p></div>
-    <div class="two"><div><h3>By channel</h3>${tbl(kv(byCh), ['Channel', 'Sales', 'Total'])}<h3>By payment</h3>${tbl(kv(byPay), ['Method', 'Sales', 'Total'])}<h3>By cashier</h3>${tbl(kv(byStaff), ['Cashier', 'Sales', 'Total'])}</div>
+    <div class="two"><div><h3>By source</h3>${tbl(kv(byCh), ['Source', 'Sales', 'Total'])}<h3>By payment</h3>${tbl(kv(byPay), ['Method', 'Sales', 'Total'])}<h3>By cashier</h3>${tbl(kv(byStaff), ['Cashier', 'Sales', 'Total'])}</div>
     <div><h3>Items</h3>${tbl(topItems.slice(0, 40).map(([k, x]) => `<tr><td>${esc(k)}</td><td>${x.q}</td><td>${money(x.v)}</td></tr>`).join(''), ['Item', 'Qty', 'Revenue'])}</div></div>
     <h3>Sales by hour</h3>${hours.map((v, h) => v ? `<div style="display:grid;grid-template-columns:56px minmax(0,1fr) 80px;gap:10px;align-items:center;margin:4px 0"><span>${String(h).padStart(2, '0')}:00</span><div class="bar" style="margin:0;background:var(--card)"><i style="width:${(v / hmax) * 100}%;background:var(--gold)"></i></div><span>${money(v)}</span></div>` : '').join('') || '<p class="note">No sales.</p>'}
     <h3>Shifts</h3>${tbl(shifts.map(x => { const m = x.summary || {}; const d = x.diff || {}; const bad = x.status === 'closed' && (Math.abs(d.usd || 0) >= 0.01 || (d.lbp || 0) !== 0);
@@ -418,8 +422,8 @@ async function reports() {
     <h3>Cancelled sales</h3>${tbl(voids.map(o => `<tr><td>${esc(o.receiptNo || '')}</td><td>${new Date(ms(o.createdAt)).toLocaleString()}</td><td>${money(o.total)}</td><td>${esc(o.staffName || '')}</td><td>${esc((o.void || {}).by || '')}</td><td>${esc((o.void || {}).reason || '')}</td></tr>`).join(''), ['Receipt', 'Time', 'Total', 'Cashier', 'Cancelled by', 'Reason'])}
     <h3>Discounts given</h3>${tbl(done.filter(o => o.discount && o.discount.amount).map(o => `<tr><td>${esc(o.receiptNo || shortId(o.id))}</td><td>${esc(o.staffName || '')}</td><td>${money(o.discount.amount)}</td><td>${esc(o.discount.reason || '')}</td></tr>`).join(''), ['Receipt', 'Cashier', 'Amount', 'Reason'])}`);
   const dl = (name, rows) => { const csv = '﻿' + rows.map(r => r.map(c => `"${String(c ?? '').replace(/"/g, '""')}"`).join(',')).join('\r\n'); const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' })); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000); };
-  $('#csvSales').onclick = () => dl(`crunchi-sales-${iso(from)}_${iso(new Date(to.getTime() - 1))}.csv`, [['date', 'time', 'receipt/order', 'channel', 'status', 'cashier', 'member', 'item', 'detail', 'qty', 'unit price', 'line total', 'sale discount', 'sale total', 'payment'],
-    ...all.filter(o => o.status === 'completed' || o.status === 'cancelled').flatMap(o => { const d = new Date(ms(o.createdAt)); return (o.items || []).map(l => [iso(d), d.toTimeString().slice(0, 5), o.receiptNo || shortId(o.id), o.source === 'pos' ? 'Counter' : 'App', o.status, o.staffName || '', o.memberId || '', l.name, l.detail || '', l.q, l.price, (l.price * l.q).toFixed(2), (o.discount && o.discount.amount) || 0, o.total, payOf(o)]); })]);
+  $('#csvSales').onclick = () => dl(`crunchi-sales-${iso(from)}_${iso(new Date(to.getTime() - 1))}.csv`, [['date', 'time', 'receipt/order', 'source', 'status', 'cashier', 'member', 'item', 'detail', 'qty', 'unit price', 'line total', 'sale discount', 'sale total', 'payment'],
+    ...all.filter(o => o.status === 'completed' || o.status === 'cancelled').flatMap(o => { const d = new Date(ms(o.createdAt)); return (o.items || []).map(l => [iso(d), d.toTimeString().slice(0, 5), o.receiptNo || shortId(o.id), chOf(o), o.status, o.staffName || '', o.memberId || '', l.name, l.detail || '', l.q, l.price, (l.price * l.q).toFixed(2), (o.discount && o.discount.amount) || 0, o.total, payOf(o)]); })]);
   $('#csvShifts').onclick = () => dl(`crunchi-shifts-${iso(from)}.csv`, [['cashier', 'opened', 'closed', 'status', 'sales', 'net', 'expected usd', 'expected lbp', 'counted usd', 'counted lbp', 'diff usd', 'diff lbp', 'note'],
     ...shifts.map(x => { const m = x.summary || { expected: {} }; return [x.staffName, new Date(ms(x.openedAt)).toLocaleString(), x.closedAt ? new Date(ms(x.closedAt)).toLocaleString() : '', x.status, m.sales ?? '', m.net ?? '', m.expected.usd ?? '', m.expected.lbp ?? '', (x.counted || {}).usd ?? '', (x.counted || {}).lbp ?? '', (x.diff || {}).usd ?? '', (x.diff || {}).lbp ?? '', x.note || '']; })]);
   $('#view').querySelectorAll('[data-rp]').forEach(b => { b.onclick = () => { rp = { preset: b.dataset.rp }; reports(); }; });

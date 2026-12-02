@@ -230,7 +230,7 @@ const POS = {
         if ((cu.points || 0) < rp) throw new Error('The customer does not have enough points for this reward.'); rd = p.redeem; }
       pts = Math.floor(tot * (Number(site.pointsPerDollar) || 0)); bal = (cu.points || 0) - rp + pts; cu.points = bal; }
     const c = col('counters'); c.receipts = c.receipts || { next: 1 }; const n = c.receipts.next++; const rno = 'R' + String(n).padStart(6, '0');
-    col('orders')[p.id] = { source: 'pos', mode: 'Counter', status: 'completed', paid: true, receiptNo: rno, items: p.items, subtotal: sub, total: tot,
+    col('orders')[p.id] = { source: 'pos', channel: ['walkin', 'whatsapp', 'phone', 'instagram'].includes(p.channel) ? p.channel : 'walkin', mode: 'Counter', status: 'completed', paid: true, receiptNo: rno, items: p.items, subtotal: sub, total: tot,
       discount: { type: d.type || 'amt', value: d.value || 0, amount: damt, reason: d.reason || '' }, payment: { method: meth, cashIn: cin, changeOut: cout, rate, ref: pay.ref || '' },
       shiftId: p.shiftId, staffId: u.uid, staffName: staffName(u.uid), uid: p.customerUid || '', name: cu ? cu.name : 'Walk-in', memberId: cu ? cu.memberId : '',
       pointsAwarded: true, pointsGiven: pts, redeem: rd, note: p.note || '', offline: !!p.offline, createdAt: { _ts: Number(p.at) || Date.now() } };
