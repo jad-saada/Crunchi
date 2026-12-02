@@ -259,7 +259,7 @@ async function sendLaterOrder() {
   if (!tk.delivery) return deliveryModal();
   const id = uuid(), o = { id, source: 'counter', channel: tk.channel === 'walkin' ? 'phone' : tk.channel, mode: tk.mode, ...tk.delivery, memberId: tk.customer ? tk.customer.memberId : '',
     items: tk.lines.map(l => ({ name: l.name, nameAr: l.nameAr || '', detail: l.detail || '', price: r2(l.price), q: l.q, ref: l.ref || null })), deliveryFee: tk.mode === 'Delivery' ? dlFee() : 0,
-    notes: tk.note, paid: false, payment: 'cash', createdAt: { _ts: Date.now() } };
+    notes: tk.note, paid: false, payment: 'cash', takenBy: me.name, createdAt: { _ts: Date.now() } };
   o.total = r2(subtotal() + o.deliveryFee);
   printNow(orderTicketHTML(o)); // print inside the tap
   try { await rpc('pos_create_order', { p: { id, mode: tk.mode, channel: o.channel, delivery: tk.delivery, items: o.items, customerUid: tk.customer ? tk.customer.uid : '', note: tk.note } });
@@ -500,20 +500,35 @@ function completeOnline(o) {
   if ($('#ocLater')) $('#ocLater').onclick = async () => { try { await rpc('pos_order_action', { p_id: o.id, p_action: 'ready' }); closeModal(); toast('Out for delivery. When the driver brings the cash, open the order and choose "Cash at the counter".'); } catch (err) { toast(errMsg(err)); } };
 }
 function orderTicketHTML(o) {
-  const L = (a, b) => `<div class="r"><span>${a}</span><span>${b}</span></div>`, no = esc(o.id.slice(-5).toUpperCase()), dlv = o.mode === 'Delivery';
-  const via = o.source === 'counter' ? (chLabel(o.channel).replace(/^\S+ /, '').toUpperCase() + ' ORDER') : 'ONLINE ORDER (APP)';
-  const t = Number(o.total) || 0, lbp = Math.ceil((t * rate()) / roundL()) * roundL();
-  const collect = o.paid ? `<div class="r bigp"><span>PAID</span><span>${o.payment === 'whish' ? 'Whish' : 'Cash'}</span></div>` : `<div class="c bigp" style="border:2px solid #000;padding:4px;margin:4px 0">COLLECT ${money(t)}<br>${fmtL(lbp)}</div>`;
+  const L = (a, b) => `<div class="r"><span>${a}</span><span>${b}</span></div>`, no = esc(o.id.slice(-5).toUpperCase()), dlv = o.mode === 'Delivery', pa = pos();
+  const via = o.source === 'counter' ? chLabel(o.channel).replace(/^\S+ /, '') : 'App';
+  const t = Number(o.total) || 0, lbp = Math.ceil((t * rate()) / roundL()) * roundL(), at = o.createdAt ? (o.createdAt.toMillis ? o.createdAt.toMillis() : o.createdAt._ts) : Date.now();
+  const nItems = (o.items || []).reduce((n, l) => n + l.q, 0);
+  const collect = o.paid ? `<div class="r bigp"><span>PAID</span><span>${o.payment === 'whish' ? 'Whish' : 'Cash'}</span></div>` : `<div class="c bigp" style="border:2px solid #000;padding:4px;margin:4px 0">${dlv ? 'PAY ON DELIVERY' : 'TO PAY'}: ${money(t)}<br>${fmtL(lbp)}</div>`;
+  const items = (o.items || []).map(l => `<div>${l.q} x ${esc(String(l.name).split(' / ')[0])}</div>${l.detail ? `<div style="padding-left:10px">${esc(String(l.detail).split(' / ')[0])}</div>` : ''}<div class="r"><span></span><span>${l.price ? money(l.price * l.q) : 'FREE'}</span></div>`).join('');
+  const addr = `${L('Name', esc(o.name || ''))}${o.phone ? L('Phone', esc(o.phone)) : ''}${dlv ? `${L('Area', esc(o.area || ''))}<div>Address: ${esc(o.address || '')}</div>` : ''}`;
+  // 1) customer receipt: same look as a counter receipt, marked DELIVERY / PICKUP with the details
+  const receipt = `<div class="c"><h1>${esc(site.shopName || 'Crunchi')}</h1>${(pa.receiptHeader || '').split('\n').filter(Boolean).map(x => `<div>${esc(x)}</div>`).join('')}
+      <div class="bigp" style="font-size:18px;margin-top:4px">${dlv ? '🛵 DELIVERY ORDER' : o.mode === 'Pickup' ? '🕒 PICKUP ORDER' : 'ORDER'}</div></div><hr>
+    ${L('Order', '#' + no)}${L('Date', nowStr(at))}${L('Order via', esc(via))}${o.takenBy ? L('Taken by', esc(o.takenBy)) : ''}${o.memberId ? L('Member', esc(o.memberId)) : ''}<hr>
+    <div class="bigp" style="font-size:13px">${dlv ? 'DELIVER TO' : 'CUSTOMER'}</div>${addr}<hr>
+    ${items}<hr>
+    ${L('Subtotal', money(o.subtotal != null ? o.subtotal : t - (Number(o.deliveryFee) || 0)))}${dlv ? L('Delivery fee', money(Number(o.deliveryFee) || 0)) : ''}<div class="r bigp"><span>TOTAL</span><span>${money(t)}</span></div>
+    ${L('', fmtL(lbp))}${L('Rate', rate().toLocaleString('en-US'))}<hr>${collect}
+    ${o.memberId && !o.paid ? '<div>Points are added once the order is paid.</div>' : ''}
+    ${o.notes ? `<hr><div>Note: ${esc(o.notes)}</div>` : ''}<hr>
+    <div class="c">${esc(pa.receiptFooter || 'Thank you! Order online & earn points.')}</div><br>`;
+  if (!dlv) return receipt;
+  // 2) driver ticket
   const mapQ = /^https:\/\//.test(o.location || '') ? o.location : `https://maps.google.com/?q=${encodeURIComponent([o.address, o.area, 'Lebanon'].filter(Boolean).join(', '))}`;
-  const who = `${L('Customer', esc(o.name || ''))}${o.phone ? `<div class="r bigp"><span>📞</span><span>${esc(o.phone)}</span></div>` : ''}${o.memberId ? L('Member', esc(o.memberId)) : ''}`;
-  const where = dlv ? `<div class="bigp">🛵 ${esc(o.area || '')}</div><div style="font-size:14px;font-weight:700">${esc(o.address || '')}</div>
-    <div class="c" style="margin-top:4px"><span data-qr="${esc(mapQ)}"></span><div>Scan for location${o.location ? '' : ' (from address)'}</div></div>` : '';
-  return `<div class="c"><h1>${esc(site.shopName || 'Crunchi')}</h1><div>${via}</div><div class="bigp" style="font-size:20px">${dlv ? '🛵 DELIVERY' : o.mode === 'Pickup' ? 'PICKUP' : ''} #${no}</div></div><hr>
-    ${L('Time', nowStr(o.createdAt ? (o.createdAt.toMillis ? o.createdAt.toMillis() : o.createdAt._ts) : Date.now()))}${who}${dlv ? '<hr>' + where : ''}<hr>
-    ${(o.items || []).map(l => `<div class="bigp" style="font-size:13px">${l.q} x ${esc(String(l.name).split(' / ')[0])}</div>${l.detail ? `<div style="padding-left:10px">${esc(String(l.detail).split(' / ')[0])}</div>` : ''}<div class="r"><span></span><span>${money(l.price * l.q)}</span></div>`).join('')}
-    ${o.notes ? `<hr><div class="bigp" style="font-size:13px">NOTE: ${esc(o.notes)}</div>` : ''}<hr>${o.deliveryFee ? L('Delivery fee', money(o.deliveryFee)) : ''}<div class="r bigp"><span>TOTAL</span><span>${money(t)}</span></div>${collect}
-    ${dlv && (pos().driverTicket || 'two') !== 'none' ? `${(pos().driverTicket || 'two') === 'two' ? '<div class="pgcut"></div><div class="c bigp">DRIVER TICKET</div>' : '<br><div class="c">- - - - - - ✂ DRIVER COPY - - - - - -</div>'}<br><div class="c bigp" style="font-size:18px">🛵 #${no}</div>${who}<hr>${where}<hr>
-      ${L('Items', (o.items || []).reduce((n, l) => n + l.q, 0))}${collect}<div class="c">Call the customer when you arrive.</div>` : ''}<br>`;
+  const mode = pa.driverTicket || 'two';
+  if (mode === 'none') return receipt;
+  return receipt + `${mode === 'two' ? '<div class="pgcut"></div>' : '<div class="c">- - - - - - ✂ DRIVER COPY - - - - - -</div><br>'}
+    <div class="c"><div class="bigp">DRIVER TICKET</div><div class="bigp" style="font-size:20px">🛵 #${no}</div></div><hr>
+    <div class="bigp" style="font-size:14px">${esc(o.name || '')}</div>${o.phone ? `<div class="bigp" style="font-size:16px">📞 ${esc(o.phone)}</div>` : ''}<hr>
+    <div class="bigp">${esc(o.area || '')}</div><div style="font-size:14px;font-weight:700">${esc(o.address || '')}</div>
+    <div class="c" style="margin-top:4px"><span data-qr="${esc(mapQ)}"></span><div>Scan for location${o.location ? '' : ' (from address)'}</div></div><hr>
+    ${L('Items', nItems)}${L('Time', nowStr(at))}${o.notes ? `<div>Note: ${esc(o.notes)}</div>` : ''}${collect}<div class="c">Call the customer when you arrive.</div><br>`;
 }
 async function pushBoxHTML() { const st = await pushState(); return st === 'on' ? '🔔 Order alerts are on for this device. <button class="btn ghost small" type="button" id="pPushOff">Turn off</button>' : st === 'off' ? '<button class="btn ghost" type="button" id="pPushOn">🔔 Turn on order alerts on this device</button>' : st === 'denied' ? 'Notifications are blocked for this site in the browser settings.' : st === 'ios-install' ? 'On iPhone/iPad: install the counter (Share → Add to Home Screen) to get alerts.' : ''; }
 

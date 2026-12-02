@@ -76,7 +76,7 @@ def t_online_order_flow(ctx, pg):
     pg.wait_for_timeout(1500)
     assert pg.is_visible('#orderAlert'), 'new-order banner'
     pg.click('#orderAlert'); pg.click('[data-oa="preparing"]'); pg.wait_for_timeout(500)
-    assert 'ONLINE ORDER' in pg.evaluate('window.__prints.join("")'), 'ticket printed on accept'
+    assert 'PICKUP ORDER' in pg.evaluate('window.__prints.join("")'), 'ticket printed on accept'
     before = pg.evaluate(DB)['customers']['memb1']['points']
     pg.click('[data-oa="complete"]'); pg.click('#ocCash'); pg.fill('#cUsd', '20'); pg.dispatch_event('#cUsd', 'input'); pg.click('#cOk'); pg.wait_for_timeout(800)
     assert pg.evaluate(DB)['customers']['memb1']['points'] == before + 14, 'online order points'
@@ -112,7 +112,7 @@ def t_counter_delivery_order(pg):
     t = pg.evaluate('window.__prints[window.__prints.length-1]')
     assert pg.evaluate('window.__prints.length') == n0 + 1, 'ticket printed on send'
     assert 'pgcut' in pg.inner_html('#receipt'), 'driver ticket on its own page by default'
-    for part in ['DELIVERY', 'Ali', '71 222 333', 'Tyre', 'Near the school', 'COLLECT', 'DRIVER TICKET']:
+    for part in ['DELIVERY', 'Ali', '71 222 333', 'Tyre', 'Near the school', 'PAY ON DELIVERY', 'DELIVER TO', 'Delivery fee', 'DRIVER TICKET']:
         assert part in t, f'ticket shows {part}'
     assert '<img' in pg.inner_html('#receipt'), 'location QR rendered on ticket'
     if os.environ.get('SHOT'):
