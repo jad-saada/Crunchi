@@ -82,7 +82,8 @@ function promoEval(code, uid, sub) {
   return { ok: true, code: c, amount: amt, label: p.type === 'amount' ? `$${p.value} off` : `${p.value}% off` };
 }
 const addDoc = async (c, data) => {
-  if (c.col === 'orders' && data && !['pos', 'counter'].includes(data.source)) { // same rule as the server trigger
+  if (c.col === 'orders' && data && !['pos', 'counter'].includes(data.source)) { // same rules as the server triggers
+    const st = col('settings').site || {}; if (st.requireEmail && st.emailVerifyEnabled && !((col('customers')[data.uid] || {}).emailVerified)) throw new Error('Please verify your email before ordering (My Crunchi › Email).');
     if (data.promo) { const r = promoEval(data.promo, data.uid, Number(data.subtotal) || 0); if (!r.ok) throw new Error(r.error); data = { ...data, promo: r.code, discount: r.amount, total: Math.round(((Number(data.subtotal) || 0) - r.amount + (Number(data.deliveryFee) || 0)) * 100) / 100 }; }
     else { data = { ...data }; delete data.discount; }
   }

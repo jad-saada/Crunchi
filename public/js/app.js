@@ -47,7 +47,8 @@ function renderShell() {
   <div>${t('callUs')}: <span dir="ltr">${esc(site.whatsapp || '')}</span>${site.instagram ? `<br><a style="color:var(--gold)" href="https://instagram.com/${esc(site.instagram)}">@${esc(site.instagram)}</a>` : ''}</div>`;
   $('#placeBtn').disabled = !st.open;
   const opensTxt = st.at ? (st.nextDay === 0 ? t('opensAt', { t: fmtTime(st.at, AR()) }) : t('opensDay', { d: t('days')[st.nextDow], t: fmtTime(st.at, AR()) })) : t('laterTxt');
-  $('#placeBtn').textContent = !st.open ? (st.paused ? t('paused').split('.')[0] : t('closedBtn', { t: opensTxt })) : user ? t('placeOrder') : t('loginToOrder');
+  $('#placeBtn').textContent = !st.open ? (st.paused ? t('paused').split('.')[0] : t('closedBtn', { t: opensTxt })) : user ? (needEmail() ? t('emNeedBtn') : t('placeOrder')) : t('loginToOrder');
+  $('#emailGate').hidden = !(st.open && needEmail()); $('#emailGate').innerHTML = `📧 ${t('emNeedTxt')}`;
   $('#orderNote').hidden = !!user;
   $('#acctBtn').innerHTML = `<span class="lf">${esc(user ? t('myCrunchi') : t('login'))}</span><span class="ls" aria-hidden="true">👤</span>`; $('#acctBtn').classList.add('lang'); $('#acctBtn').setAttribute('aria-label', user ? t('myCrunchi') : t('login'));
   $('#forgot2').href = `https://wa.me/${waNum()}?text=${encodeURIComponent('Hi Crunchi, I forgot my app password. My phone number is: ')}`;
@@ -195,6 +196,7 @@ async function placeOrder() {
     if (site.delivery?.minOrder && subTotal() < site.delivery.minOrder) return toast(t('minOrder', { n: money(site.delivery.minOrder) }));
   }
   if (!user || !me) { afterLogin = placeOrder; openLogin(); return; }
+  if (needEmail()) { goVerify(); return; }
   const btn = $('#placeBtn'); btn.disabled = true;
   try {
     const o = {
@@ -273,7 +275,7 @@ onAuthStateChanged(auth, u => {
   if (!u) return;
   let first = true;
   subs.push(onSnapshot(doc(db, 'customers', u.uid), s => {
-    me = s.data(); if (!me) return; renderAccount(); renderCommunity(); renderCheckout();
+    me = s.data(); if (!me) return; renderAccount(); renderCommunity(); renderCheckout(); renderShell();
     if (first) { first = false; if ($('#login').classList.contains('on')) { $('#login').classList.remove('on'); toast(t('welcomeName', { n: me.name })); if (afterLogin) { const f = afterLogin; afterLogin = null; setTimeout(f, 200); } } }
   }));
   subs.push(onSnapshot(query(collection(db, 'orders'), where('uid', '==', u.uid), orderBy('createdAt', 'desc'), limit(20)), s => renderHistory(s.docs.map(d => ({ id: d.id, ...d.data() })))));
@@ -428,8 +430,10 @@ $('#addrBook').addEventListener('click', async e => {
   } catch (err) { toast(errMsg(err)); e.target.disabled = false; }
 });
 
-/* ---------- optional email verification ---------- */
+/* ---------- email verification (optional, or required before ordering) ---------- */
 let emStep = 'email', emChanging = false;
+const needEmail = () => !!(site.requireEmail && site.emailVerifyEnabled && me && !me.emailVerified);
+function goVerify() { toast(t('emNeedTxt')); location.hash = 'account'; setTimeout(() => { const i = $('#emIn') || $('#emCodeIn'); if (i) { i.scrollIntoView({ block: 'center' }); i.focus(); } }, 400); }
 function renderEmail() {
   const box = $('#emailBox'); if (!box || !me) return;
   const n = Number(site.emailBonusPoints) || 0;
@@ -445,7 +449,7 @@ $('#account').addEventListener('click', async e => {
   if (e.target.id === 'emChange') { e.preventDefault(); emChanging = true; emStep = 'email'; $('#emailBox').innerHTML = ''; renderEmail(); return; }
   if (e.target.id === 'emBack') { emStep = 'email'; renderEmail(); return; }
   if (e.target.id === 'emSend') { e.target.disabled = true; try { await emailVerify('send', { email: $('#emIn').value }); emStep = 'code'; renderEmail(); toast(t('emSent')); } catch (err) { toast(errMsg(err)); e.target.disabled = false; } return; }
-  if (e.target.id === 'emOk') { e.target.disabled = true; try { const r = await emailVerify('confirm', { code: $('#emCodeIn').value }); emChanging = false; emStep = 'email'; $('#emailBox').innerHTML = ''; toast(t('emDone', { n: (r && r.bonus) || 0 })); } catch (err) { toast(errMsg(err)); e.target.disabled = false; } }
+  if (e.target.id === 'emOk') { e.target.disabled = true; try { const r = await emailVerify('confirm', { code: $('#emCodeIn').value }); emChanging = false; emStep = 'email'; $('#emailBox').innerHTML = ''; if (me) me.emailVerified = true; renderShell(); toast(t('emDone', { n: (r && r.bonus) || 0 })); if (site.requireEmail && cart.length) setTimeout(() => { location.hash = 'order'; }, 1200); } catch (err) { toast(errMsg(err)); e.target.disabled = false; } }
 });
 
 /* ---------- review requests ---------- */

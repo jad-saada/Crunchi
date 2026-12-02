@@ -611,6 +611,8 @@ function settings() {
     <div class="two" style="margin:0;gap:12px"><div><label for="rA">Points for the inviter</label><input id="rA" type="number" min="0" value="${rf.referrerPoints}"></div><div><label for="rB">Points for the new member</label><input id="rB" type="number" min="0" value="${rf.newPoints}"></div></div>
     <p class="note">Given once, when the new member's first order is completed.</p>
     <label class="check"><input type="checkbox" id="emOn" ${s.emailVerifyEnabled ? 'checked' : ''}> Ask members to verify their email (needs email sending connected; see README)</label>
+    <label class="check"><input type="checkbox" id="emReq" ${s.requireEmail ? 'checked' : ''}> Require a verified email before ordering in the app (counter orders are not affected)</label>
+    <p class="note">⚠ Turn this on only after you verified your own email in the app and the code arrived. If emails can't be sent, nobody will be able to order online.</p>
     <label for="emPts">Bonus points for verifying email</label><input id="emPts" type="number" min="0" value="${s.emailBonusPoints ?? 10}">
     <label for="pom">Points for "Post of the month"</label><input id="pom" type="number" min="0" value="${s.postOfMonthPoints ?? 30}">
     <h3 style="margin:18px 0 0">Birthday offer</h3>${pair('sBt', 'Title', bo.title, bo.titleAr)}${pair('sBd', 'Details', bo.desc, bo.descAr, true)}`)}
@@ -649,7 +651,7 @@ function settings() {
       payments: { cash: $('#pCash').checked, whish: $('#pWhish').checked, whishNumber: val('pNum'), whishName: val('pName'), whishNote: val('pNote'), whishNoteAr: val('pNoteAr') },
       delivery: { enabled: $('#dOn').checked, minOrder: Number(val('dMin')) || 0, areas: parseLines(val('dAreas')).map(x => ({ name: x.name, fee: x.price })) },
       pointsPerDollar: Number(val('sRate')) || 0, rewards: parseLines(val('sRw')).map(x => ({ label: x.name, points: x.price })),
-      referral: { enabled: $('#rOn').checked, referrerPoints: Number(val('rA')) || 0, newPoints: Number(val('rB')) || 0 }, postOfMonthPoints: Number(val('pom')) || 0, emailVerifyEnabled: $('#emOn').checked, emailBonusPoints: Number(val('emPts')) || 0,
+      referral: { enabled: $('#rOn').checked, referrerPoints: Number(val('rA')) || 0, newPoints: Number(val('rB')) || 0 }, postOfMonthPoints: Number(val('pom')) || 0, emailVerifyEnabled: $('#emOn').checked || $('#emReq').checked, requireEmail: $('#emReq').checked, emailBonusPoints: Number(val('emPts')) || 0,
       birthdayOffer: { title: val('sBt'), titleAr: val('sBtAr'), desc: val('sBd'), descAr: val('sBdAr') },
       pos: { lbpRate: Number(val('posRate')) || 89500, roundLbp: Number(val('posRound')) || 5000, maxDiscountPct: Math.min(100, Math.max(0, Number(val('posDisc')) || 0)), changeIn: $('#posChange').value, receiptHeader: $('#posHead').value.trim(), receiptFooter: val('posFoot'), card: $('#posCard').checked, autoSoldOut: $('#posAuto').checked, driverTicket: $('#posDrv').value, receiptLang: $('#posLang').value },
       communityEnabled: $('#sCom').checked, communityApproval: $('#sApprove').checked, communityTitle: val('sCt'), communityTitleAr: val('sCtAr'), communityIntro: val('sCi'), communityIntroAr: val('sCiAr'), terms: val('sTerms'), termsAr: val('sTermsAr')

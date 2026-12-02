@@ -234,6 +234,21 @@ def t_builder_multi(pg):
     pg.locator('#tabs [data-tab]').first.click(); pg.wait_for_timeout(200)
 
 
+def t_require_email(ctx):
+    c = ctx.new_page(); c.errors = []; c.on('pageerror', lambda e: c.errors.append(str(e)))
+    c.goto(B + '?demo'); c.wait_for_timeout(800)
+    set_demo(c, "s.cols.settings.site.requireEmail=true; s.cols.settings.site.emailVerifyEnabled=true; s.cols.settings.site.open=true; s.cols.settings.site.schedule={auto:false}")
+    c.reload(); c.wait_for_timeout(1500)
+    c.locator('[data-add]').first.click(); c.wait_for_timeout(300)
+    assert 'Verify your email' in c.inner_text('#placeBtn') and c.is_visible('#emailGate'), 'checkout asks for email verification'
+    n0 = len(c.evaluate(DB)['orders']); c.click('#placeBtn'); c.wait_for_timeout(800)
+    assert len(c.evaluate(DB)['orders']) == n0, 'no order without a verified email'
+    set_demo(c, "Object.values(s.cols.customers).forEach(x=>x.emailVerified=true)"); c.reload(); c.wait_for_timeout(1500)
+    assert 'Verify' not in c.inner_text('#placeBtn') and not c.is_visible('#emailGate'), 'verified member can order'
+    set_demo(c, "s.cols.settings.site.requireEmail=false"); assert not c.errors, c.errors
+    c.close()
+
+
 def t_cash_up(pg):
     pg.click('#shiftBtn'); pg.wait_for_timeout(600)
     txt = pg.inner_text('#mbox')
@@ -260,7 +275,7 @@ def main():
         pg = owner_with_shift(ctx)
         tests = [('counter sale, points, change', lambda: t_counter_sale_points_and_change(pg)), ('build several sweets in a row', lambda: t_builder_multi(pg)), ('underpaid cash blocked', lambda: t_underpaid_blocked(pg)),
                  ('offline then sync', lambda: t_offline_then_sync(pg)), ('online order flow', lambda: t_online_order_flow(ctx, pg)), ('order source + double-entry guard', lambda: t_order_source_and_double_entry(ctx, pg)), ('counter delivery order + ticket', lambda: t_counter_delivery_order(pg)), ('delivery from member ID + saved address', lambda: t_delivery_from_member_id(pg)),
-                 ('driver out + drivers panel + delivered', lambda: t_drivers(pg)), ('receipt in Arabic / both', lambda: t_receipt_arabic(pg)), ('app promo code', lambda: t_app_promo(ctx)), ('suppliers: purchase, part-paid, LBP payment', lambda: t_suppliers(ctx)),
+                 ('driver out + drivers panel + delivered', lambda: t_drivers(pg)), ('receipt in Arabic / both', lambda: t_receipt_arabic(pg)), ('app promo code', lambda: t_app_promo(ctx)), ('require verified email (app)', lambda: t_require_email(ctx)), ('suppliers: purchase, part-paid, LBP payment', lambda: t_suppliers(ctx)),
                  ('cash-up + Z report', lambda: t_cash_up(pg)), ('admin screens load', lambda: t_admin_screens(ctx))]
         for name, fn in tests:
             try: fn(); print('PASS', name)
