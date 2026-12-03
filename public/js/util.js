@@ -1,6 +1,6 @@
 // Small helpers shared by both backends.
 
-// Accepts 70628318, 70 628 318, 0370628318, +961 70 628 318, 00961…
+// Accepts 70123456, 70 123 456, 0370123456, +961 70 123 456, 00961…
 export function normPhone(raw) {
   let d = String(raw || '').replace(/[^\d+]/g, '');
   if (d.startsWith('00')) d = '+' + d.slice(2);

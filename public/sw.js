@@ -1,6 +1,6 @@
 // Offline shell for the Crunchi app. Only caches this site's own files;
 // menu, orders and login always come live from Firebase.
-const CACHE = 'crunchi-v35';
+const CACHE = 'crunchi-v36';
 const FILES = ['./', './index.html', './css/style.css', './js/app.js', './js/fb.js', './js/config.js', './js/backend.js', './js/util.js', './js/i18n.js', './js/demo.js', './js/defaults.js', './js/live.js', './js/push.js', './js/monitor.js', './pos.html', './js/pos.js', './js/qr.js', './pos.webmanifest', './admin.html', './js/admin.js', './manifest.webmanifest', './icons/icon-192.png', './icons/icon-512.png'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES))); self.skipWaiting(); });
 self.addEventListener('activate', e => { e.waitUntil(caches.keys().then(k => Promise.all(k.filter(x => x !== CACHE).map(x => caches.delete(x))))); self.clients.claim(); });

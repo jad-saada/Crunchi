@@ -34,7 +34,7 @@ The app runs on the Supabase project **Crunchi** (`lzedaryvcgqbivzwyese`):
 - **Database:** one table per collection (`settings, items, offers, customers, orders, posts, comments, feedback, admins, counters`) protected by row-level security and guard triggers. See `supabase/migrations/`.
 - **Live updates:** Supabase Realtime. New orders appear in admin instantly.
 - **Photos:** the public `media` bucket. Admins upload anywhere; members only in their own `posts/` folder.
-- **Owner numbers:** the `owner_phones` table (currently `+96170628318`). Registering with that number makes you admin. Add more admins later from Admin › Settings › Admins.
+- **Owner numbers:** the `owner_phones` table (see Supabase; not listed here). Registering with that number makes you admin. Add more admins later from Admin › Settings › Admins.
 - **Forgot password:** members with a verified email reset it themselves: Log in › "Reset by email" › a 6-digit code goes to their email › they choose a new password (`password-reset` function; needs the Resend secrets below). Everyone else messages you on WhatsApp, and you set a new one in Admin › Customers (`admin-set-password` function).
 
 Add `?demo` to the address (e.g. `index.html?demo`) to try the on-device demo without touching real data.
