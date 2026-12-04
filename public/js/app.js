@@ -3,6 +3,7 @@ import { startMonitor } from './monitor.js';
 startMonitor('app');
 import { auth, db, fs, onAuthStateChanged, signOut, register, login, changePassword, uploadPhoto, emailVerify, resetPassword, savePushSub, removePushSub, rpc, $, money, esc, toast, errMsg, todayMMDD, offerLive, applyColors, shortId, openState, fmtTime } from './fb.js';
 import { t, tx, en, L, lang, setLang, applyLang } from './i18n.js';
+import { renderGames } from './games.js';
 const { doc, collection, onSnapshot, query, where, orderBy, limit, addDoc, setDoc, updateDoc, serverTimestamp, increment, arrayUnion, arrayRemove } = fs;
 
 let site = {}, builder = null, items = [], offers = [];
@@ -41,7 +42,8 @@ function renderShell() {
   const ann = L(site, 'announcement'); if (ann) ban.push(`<div class="banner">${esc(ann)}</div>`);
   $('#topBanner').innerHTML = ban.join('');
   const secs = site.sections || [];
-  $('#navLinks').innerHTML = [offers.length ? `<a href="#offers">${t('offers')}</a>` : '', builder && builder.enabled !== false ? `<a href="#build">${t('buildOwn')}</a>` : '', ...secs.map(s => `<a href="#sec-${esc(s.id)}">${esc(tx(s.title))}</a>`), site.communityEnabled !== false ? `<a href="#community">${t('community')}</a>` : ''].join('');
+  $('#navLinks').innerHTML = [offers.length ? `<a href="#offers">${t('offers')}</a>` : '', builder && builder.enabled !== false ? `<a href="#build">${t('buildOwn')}</a>` : '', ...secs.map(s => `<a href="#sec-${esc(s.id)}">${esc(tx(s.title))}</a>`), site.communityEnabled !== false ? `<a href="#community">${t('community')}</a>` : '', site.gamesEnabled !== false ? `<a href="#games">${t('games')}</a>` : ''].join('');
+  renderGames(site);
   $('#foot').innerHTML = `<div><span class="logo">${esc(site.shopName || 'Crunchi')}</span><div style="font-size:14px;margin-top:6px">${esc(L(site, 'tagline'))}</div></div>
   <div><b>${t('openDaily')}</b>${st.open && st.until ? ` · <span style="color:var(--gold)">${t('openNow', { t: fmtTime(st.until, AR()) })}</span>` : ''}<br>${hoursText() || esc(site.hours || '')}<br>${esc(L(site, 'address'))}</div>
   <div>${t('callUs')}: <span dir="ltr">${esc(site.whatsapp || '')}</span>${site.instagram ? `<br><a style="color:var(--gold)" href="https://instagram.com/${esc(site.instagram)}">@${esc(site.instagram)}</a>` : ''}</div>`;

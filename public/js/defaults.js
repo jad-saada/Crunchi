@@ -14,7 +14,7 @@ export const DEFAULT_SITE = {
   birthdayOffer: { title: 'Happy birthday!', titleAr: 'عيد ميلاد سعيد!', desc: 'A free classic crepe on us today. Show your member card at the counter.', descAr: 'كريب كلاسيك مجاني اليوم على حسابنا. أبرز بطاقة العضوية عند الكاشير.' },
   colors: { bg: '#0E3B2C', accent: '#F2C230' },
   sendOrdersToWhatsApp: true,
-  communityEnabled: true, communityApproval: true,
+  communityEnabled: true, communityApproval: true, gamesEnabled: true,
   communityTitle: 'Crunchi Community', communityTitleAr: 'مجتمع كرانشي',
   communityIntro: 'Share your favourite order, a photo, or a story. Registered members only.', communityIntroAr: 'شاركنا طلبك المفضّل أو صورة أو تجربتك. للأعضاء المسجّلين فقط.',
   terms: 'By registering you agree that Crunchi stores your name, phone number and birthday to manage your orders, points and offers, and may contact you on WhatsApp about your orders. Posts you share in the community can be shown publicly in the app and in Crunchi marketing. You can ask us to delete your account at any time.',

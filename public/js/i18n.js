@@ -1,5 +1,14 @@
 // English / Arabic for the customer app.
 const D = {
+  games: ['Games', 'ألعاب'], gamesSub: ['Waiting for your order? Play a quick game while we make it.', 'بانتظار طلبك؟ العب لعبة سريعة ريثما نحضّره.'],
+  g_catch: ['Topping Rush', 'مطر الإضافات'], g_catchDesc: ['Slide the crepe to catch the toppings. Dodge the chillies: three and you are out.', 'حرّك الكريب لالتقاط الإضافات. تجنّب الفلفل الحار: ثلاث مرات وتخسر.'],
+  g_stack: ['Pancake Tower', 'برج البانكيك'], g_stackDesc: ['Tap to drop each pancake. Line them up to build the tallest stack.', 'اضغط لإسقاط كل بانكيك. رتّبها فوق بعضها لتبني أعلى برج.'],
+  g_match: ['Flavor Match', 'طابق النكهات'], g_matchDesc: ['Flip the cards and find the 8 flavor pairs in as few moves as you can.', 'اقلب البطاقات وجد أزواج النكهات الثمانية بأقل عدد من المحاولات.'],
+  gPlay: ['Play', 'العب'], gBest: ['Your best: {n}', 'أفضل نتيجة: {n}'], gNoBest: ['Not played yet', 'لم تلعب بعد'],
+  gScoreLbl: ['Score', 'النتيجة'], gMovesLbl: ['Moves', 'المحاولات'], gNew: ['New personal best! 🎉', 'رقم قياسي جديد! 🎉'],
+  gAgain: ['Play again', 'العب مجدداً'], gShare: ['Challenge a friend on WhatsApp', 'تحدَّ صديقاً على واتساب'], gHungry: ['Hungry now? See the menu', 'جعت؟ شاهد القائمة'],
+  gShareMsg: ['I scored {s} in {g} at {shop} 🍓 Can you beat me? {u}', 'سجّلت {s} في لعبة {g} عند {shop} 🍓 هل تستطيع التفوّق عليّ؟ {u}'],
+  gCatchTip: ['Touch and slide to start', 'المس واسحب للبدء'], gStackTip: ['Tap to start, tap to drop', 'اضغط للبدء، واضغط للإسقاط'], gPerfect: ['Perfect!', 'ممتاز!'], gCard: ['Card', 'بطاقة'],
   login: ['Log in', 'تسجيل الدخول'], register: ['Register', 'إنشاء حساب'], myCrunchi: ['My Crunchi', 'حسابي'], order: ['Order', 'الطلب'],
   offers: ['Offers', 'العروض'], buildOwn: ['Build your own', 'اصنعها بنفسك'], community: ['Community', 'المجتمع'],
   buildSub: ['Pick a base, pick a flavor, top it up. The price updates as you go.', 'اختر القاعدة والنكهة والإضافات، والسعر يتحدّث تلقائياً.'],

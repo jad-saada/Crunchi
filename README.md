@@ -112,3 +112,9 @@ Customers get a 🔔 notification (and a phone alert if they turned them on) whe
 - **Receipt language**: Admin → Settings → Counter → English / Arabic / both.
 - **Backups**: weekly snapshot (Sunday 04:00 Beirut, last 8 kept) in `private.backups`; download in Admin → Settings → Backups. Download one monthly for an off-site copy.
 - **Suppliers** (Admin → Suppliers): supplier list, "Record purchase" (ingredient lines go into Stock via `stock_receive`; other lines become Expenses), paid now / on credit / part, "Pay a supplier" (USD or LBP), per-supplier statement with running balance + CSV. Server: `supplier_purchase`, `supplier_payment` (owner only, duplicate-safe). Tables `suppliers`, `supplier_moves` are in the weekly backup.
+
+## Mini games (Dec 2026)
+- **Games** section in the customer app (nav link "Games / ألعاب"): Topping Rush (catch toppings, dodge chillies), Pancake Tower (tap to stack), Flavor Match (memory pairs). English + Arabic, no login needed.
+- Code: `public/js/games.js`. Best scores stay on the customer's phone (localStorage `crunchiGameBest`); nothing is written to the database and no points are given.
+- End screen: "Challenge a friend on WhatsApp" shares the score with a link to `#games`, and "Hungry now?" jumps to the menu.
+- Turn off in Admin → Settings → Community & registration → "Show the mini games" (`settings/site.gamesEnabled`).

@@ -629,6 +629,7 @@ function settings() {
     <label for="drvList">Drivers (one per line: name, phone)</label><textarea id="drvList" rows="3" placeholder="Hassan, 70 111 222"></textarea><p class="note">Saved with "Save settings". Only you and your cashiers can see this list.</p>
     <label class="check"><input type="checkbox" id="posAuto" ${(s.pos || {}).autoSoldOut ? 'checked' : ''}> Show items as sold out automatically when an ingredient in their recipe reaches 0 (only turn on once your stock is accurate)</label>`)}
   ${box('Community & registration', `<label class="check"><input type="checkbox" id="sCom" ${s.communityEnabled !== false ? 'checked' : ''}> Show the community wall</label>
+    <label class="check"><input type="checkbox" id="sGames" ${s.gamesEnabled !== false ? 'checked' : ''}> Show the mini games (Topping Rush, Pancake Tower, Flavor Match)</label>
     <label class="check"><input type="checkbox" id="sApprove" ${s.communityApproval !== false ? 'checked' : ''}> Customer posts need my approval before they show</label>
     ${pair('sCt', 'Title', s.communityTitle, s.communityTitleAr)}${pair('sCi', 'Intro', s.communityIntro, s.communityIntroAr, true)}${pair('sTerms', 'Terms shown at registration', s.terms, s.termsAr, true)}`)}
   <button class="btn" id="sSave" type="button" style="margin:8px 0 24px">Save settings</button>
@@ -654,7 +655,7 @@ function settings() {
       referral: { enabled: $('#rOn').checked, referrerPoints: Number(val('rA')) || 0, newPoints: Number(val('rB')) || 0 }, postOfMonthPoints: Number(val('pom')) || 0, emailVerifyEnabled: $('#emOn').checked || $('#emReq').checked, requireEmail: $('#emReq').checked, emailBonusPoints: Number(val('emPts')) || 0,
       birthdayOffer: { title: val('sBt'), titleAr: val('sBtAr'), desc: val('sBd'), descAr: val('sBdAr') },
       pos: { lbpRate: Number(val('posRate')) || 89500, roundLbp: Number(val('posRound')) || 5000, maxDiscountPct: Math.min(100, Math.max(0, Number(val('posDisc')) || 0)), changeIn: $('#posChange').value, receiptHeader: $('#posHead').value.trim(), receiptFooter: val('posFoot'), card: $('#posCard').checked, autoSoldOut: $('#posAuto').checked, driverTicket: $('#posDrv').value, receiptLang: $('#posLang').value },
-      communityEnabled: $('#sCom').checked, communityApproval: $('#sApprove').checked, communityTitle: val('sCt'), communityTitleAr: val('sCtAr'), communityIntro: val('sCi'), communityIntroAr: val('sCiAr'), terms: val('sTerms'), termsAr: val('sTermsAr')
+      communityEnabled: $('#sCom').checked, gamesEnabled: $('#sGames').checked, communityApproval: $('#sApprove').checked, communityTitle: val('sCt'), communityTitleAr: val('sCtAr'), communityIntro: val('sCi'), communityIntroAr: val('sCiAr'), terms: val('sTerms'), termsAr: val('sTermsAr')
     }, { merge: true });
     await setDoc(doc(db, 'config', 'drivers'), { list: val('drvList').split('\n').map(l => { const [n, ...p] = l.split(','); return { name: (n || '').trim().slice(0, 40), phone: p.join(',').trim().slice(0, 30) }; }).filter(d => d.name) });
     toast('Settings saved');
